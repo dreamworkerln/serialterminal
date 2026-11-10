@@ -76,6 +76,18 @@ Transports do not import profiles. Omitted baud is retained through discovery so
 agent `open` and human startup apply the same profile-aware rule. Explicit CLI or
 runtime baud remains selector/object state and survives profile recreation.
 
+### Human UI preferences
+
+`ui_settings.py` owns the human TUI's local `serialterminal.json`, next to the
+source launcher (installed console script: next to executable), independent of cwd.
+It stores the F8 mouse-capture choice. TerminalTui reads once at construction,
+applies the saved state during curses startup and saves only explicit post-start
+changes. Missing settings default to terminal-owned mouse/OFF; invalid/unreadable
+settings surface through the existing application-error path. Writes atomically
+replace the complete JSON and preserve unrelated keys; failed persistence does
+not undo the active UI mode. Transports, profiles and JSONL agent do not consume
+or write this preference. Frozen operational defaults remain in `settings.py`.
+
 ### BLE shutdown ownership
 
 BLE transport owns bounded client cleanup and backend release verification. Its

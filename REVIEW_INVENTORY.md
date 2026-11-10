@@ -4,12 +4,13 @@
 Методика проверки: [REVIEWER.md](REVIEWER.md).
 Задачи по исправлениям: [TODO_INVENTORY.md](TODO_INVENTORY.md).
 
-Next new review ID: `REVIEW_007`.
+Next new review ID: `REVIEW_008`.
 
 ## Review registry
 
 | REVIEW-ID / report | Date UTC | Scope | Reviewed commit | Base | Status | Verdict | TODO / previous / follow-up |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| [REVIEW_007](reviews/REVIEW_007_FULL_CODEBASE_IAR.md) | 2026-10-25 | Full-codebase ИАР: core read line-by-line by reviewer (FT1 stack, transports base/serial/ble_nus, session, agent_core, sweep, chatter machine/binary adapters), UI/voice/CLI by subagent with cross-verification; machine protocol cross-checked vs V1 spec+firmware; ruff+compileall+1448 tests executed | [f350081b945c7b2801dd6236c23072dd61f7458e](https://github.com/dreamworkerln/serialterminal/commit/f350081b945c7b2801dd6236c23072dd61f7458e) | N/A — snapshot | COMPLETE | RED (software; 1×Medium F001 Ctrl+Q/IXON VERIFIED, 8×Low, 1×Info; core clean, no Critical/High) | no new TODO yet; REVIEW_006/TODO_064 software-PASS re-verified, operator retest OPEN; REVIEW_003/TODO_053 invariants confirmed; lizard NOT RUN; previous REVIEW_006 |
 | [REVIEW_006](reviews/REVIEW_006_CODEC2_VOICE_IMPLEMENTATION.md) | 2026-10-21 | Agent Codec2 implementation: voice/audio lifecycle, SDK interop, FT1/TUI regression subsets | [8a9d91dc03630dec88c67ca0282a12dcff9ae89b](https://github.com/dreamworkerln/serialterminal/commit/8a9d91dc03630dec88c67ca0282a12dcff9ae89b) | `989118042f2c4030bcde8bc328540ac67e14faed` | COMPLETE | RED (voice lifecycle) | F001–F005 reproduced, 2 HIGH / 3 MEDIUM; related TODO_063; previous REVIEW_005; 294 tests + real SDK interop PASS, full CI/audio/radio NOT RUN; разобрано в TODO_064; TODO_064 software PASS incl. arecord status-1 correction; operator retest OPEN, historical review RED preserved |
 | [REVIEW_005](reviews/REVIEW_005_CODEC2_VOICE_FILE_INTEGRATION.md) | 2026-10-21 | TODO_063 store-and-forward design: voice is a normal FT1 file; admission/ownership and audio lifecycle | [957032f3a9019e69dcbcda0821b965fcb2ffc939](https://github.com/dreamworkerln/serialterminal/commit/957032f3a9019e69dcbcda0821b965fcb2ffc939) | `184fabfb8088b5b3568a26883c0a71159468864e` | COMPLETE | RED (plan completeness only) | Разобрано в TODO_063: F001–F003 incorporated into plan 2026-10-21; no new TODO; historical RED preserved; duration policy OPEN; contract probes PASS, voice implementation/audio/radio NOT RUN |
 | [REVIEW_003](reviews/REVIEW_003_TUI_TRANSFER_WINDOW_LIFECYCLE.md) | 2026-10-16 | TUI file-window lifecycle, F7/history eligibility, same-ID confirmation and recovery; original snapshot before fixes | [`f70f1a8efff02f4b29e77782f50c18941596f890`](https://github.com/dreamworkerln/serialterminal/commit/f70f1a8efff02f4b29e77782f50c18941596f890) | N/A — snapshot | COMPLETE | RED | F001–F004 → TODO_053; initial investigation, fixes/current validation tracked in TODO_053; no physical causal verdict |

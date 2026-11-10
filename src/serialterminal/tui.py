@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from . import tui_core as _core
+from .ui_settings import load_mouse_capture, save_mouse_capture, settings_path
 
 
 for _name, _value in vars(_core).items():
@@ -9,22 +10,33 @@ for _name, _value in vars(_core).items():
 
 
 class TerminalTui(_core.TerminalTui):
-    """TUI with controller recovery status and terminal-owned mouse by default."""
+    """TUI with controller recovery status and a persistent mouse preference."""
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        # Обычный terminal selection/RMB должен работать сразу после запуска.
-        # Первый startup-вызов base run() пытается включить curses mouse capture;
-        # подавляем только его. F8 после старта остаётся обычным toggle и может
-        # включить внутренние wheel/scrollbar события при необходимости.
+        # Первый startup-вызов base run() запрашивает capture=True; применяем
+        # вместо него сохранённый выбор. Отсутствующий конфиг оставляет обычный
+        # terminal selection/RMB. Сам startup ничего не записывает на диск.
+        self._mouse_settings_path = settings_path()
         self.mouse_capture = False
+        try:
+            self.mouse_capture = load_mouse_capture(self._mouse_settings_path)
+        except (OSError, ValueError) as exc:
+            self._report_application_error(exc, "read TUI mouse settings")
         self._startup_mouse_mode_pending = True
 
     def _set_mouse_capture(self, enabled: bool) -> None:
         if self._startup_mouse_mode_pending:
             self._startup_mouse_mode_pending = False
-            enabled = False
+            super()._set_mouse_capture(self.mouse_capture)
+            return
         super()._set_mouse_capture(enabled)
+        try:
+            save_mouse_capture(self._mouse_settings_path, enabled)
+        except (OSError, ValueError) as exc:
+            # Выбранный режим действует даже при отказе persistence; штатный
+            # action error path сообщает, что сохранение не выполнено.
+            raise OSError(f"F8 mode changed but not saved: {self._mouse_settings_path}: {exc}") from exc
 
     def _controller_status_line(self) -> str | None:
         adapter = getattr(self, "_binary_adapter", None)

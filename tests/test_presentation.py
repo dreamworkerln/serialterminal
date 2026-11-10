@@ -233,3 +233,15 @@ def test_boot_banner_is_controller_epoch_boundary_for_pending_presentations():
 
     assert tracker.consume_firmware_line("ESP-ROM:esp32s3-20210327\n") == "ambiguous"
     assert tracker.pending_count() == 0
+
+
+def test_keeper_family_is_local_command_including_invalid_arguments():
+    for command in (
+        "/keeper", "/keeper on", "/keeper off", "/keeper tx on", "/keeper tx off",
+        "/keeper off-ms 10000", "/keeper on-ms 1000", "/keeper save",
+        "/keeper load", "/keeper saved", "/keeper on-ms 0", "/keeper nonsense",
+        "/keeperx",
+    ):
+        assert recognized_chatter_command(" \t" + command + " \x7f") == command
+    assert recognized_chatter_command("keeper") is None
+    assert recognized_chatter_command("text /keeper") is None

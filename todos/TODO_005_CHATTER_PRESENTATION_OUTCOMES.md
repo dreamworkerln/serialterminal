@@ -44,3 +44,13 @@ Physical-node validation was not required to establish this host presentation-st
 ## Closure
 
 `CLOSED`: supported Chatter local controls no longer enter payload presentation tracking, queue-full/cancellation outcomes cannot silently leave stale pending state, and profile segregation remains intact.
+
+## Follow-up 2026-11-10
+
+Коммит с этой записью (parent `f350081b945c7b2801dd6236c23072dd61f7458e`)
+расширяет profile-local command classification на `/keeper` и его варианты:
+немедленный local echo без USER presentation slots. Добавлены regression tests
+повторов и полной USER-очереди. Это продолжение command-alignment подхода;
+историческое закрытие TODO_005 не меняется. Общая устойчивость очереди и статусы
+исходящих сообщений остаются OPEN в [TODO_066](TODO_066_HUMAN_TX_PRESENTATION_AND_QUEUE_RECOVERY.md);
+outcome correlation TODO_011 этим fix не реализована.

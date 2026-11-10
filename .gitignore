@@ -18,3 +18,7 @@ dist/
 # Local gdi settings, verified cache and CI state
 .gdi/
 /bad_logs/
+
+# Local human TUI preferences next to the launcher
+/serialterminal.json
+/.serialterminal.json.*.tmp

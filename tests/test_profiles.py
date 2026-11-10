@@ -145,3 +145,12 @@ def test_chatter_machine_frames_are_hidden_and_default_logs_redact_payload():
     assert GENERIC_PROFILE.human_line_visible("main",line)
     assert CHATTER_PROFILE.human_screen_text(line)=="/m1 <base64>\n"
     assert redact_base64_text(line)=="/m1 <base64>\n"
+
+
+def test_keeper_readonly_actions_and_mutations_are_separate():
+    from serialterminal.profiles.base import SendLine
+    for command in ("/keeper", "/keeper saved"):
+        assert CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))
+    for command in ("/keeper on", "/keeper off", "/keeper tx on", "/keeper tx off",
+                    "/keeper off-ms 10000", "/keeper on-ms 1000", "/keeper save", "/keeper load"):
+        assert not CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))

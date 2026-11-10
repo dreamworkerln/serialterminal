@@ -110,12 +110,16 @@ TUI хранит до 500 последних непустых submitted lines в
 Стрелки ↑/↓ листают эту историю и после последней записи возвращают черновик, который
 был набран до входа в history.
 
-Mouse capture по умолчанию включён, чтобы Wheel и клик по внутреннему scrollbar
-управляли curses viewport. В terminal emulator-ах с application mouse reporting
-обычный selection/context menu может перехватываться приложением: F8 выключает
-mouse capture и возвращает обычное terminal mouse behavior. При включённом capture
-terminal-specific bypass через Shift+mouse остаётся доступен там, где его поддерживает
-сам emulator.
+F8 переключает mouse capture и сразу сохраняет выбор в `serialterminal.json`
+рядом с `serialterminal.py`, независимо от текущей рабочей папки. При следующем
+запуске TUI восстанавливает это значение. У установленного console script конфиг
+лежит рядом с executable. Без сохранённой настройки capture выключен: обычные
+terminal selection/RMB работают сразу. При включённом capture Wheel и внутренний
+scrollbar управляют curses viewport; Shift+mouse может обходить capture, если
+это поддерживает terminal emulator. Если файл нельзя прочитать/записать, TUI
+показывает ошибку; переключённый режим действует в текущем сеансе. Запись атомарная,
+другие ключи JSON сохраняются. Этот конфиг относится к human TUI, не к ноде или
+JSONL agent; запуск без F8 не создаёт и не перезаписывает файл.
 
 F5 открывает однопанельный filesystem browser, начиная с текущего working directory.
 Папки идут перед файлами; `..` поднимает на уровень вверх. Enter на каталоге входит в
@@ -821,3 +825,8 @@ sudo apt update
 sudo apt install --only-upgrade bluez linux-firmware
 sudo reboot
 ```
+
+Chatter `/keeper` commands are echoed immediately as local node commands and do
+not occupy USER presentation slots. Read-only `/keeper` and `/keeper saved` remain
+non-disruptive controls during file transfer; setters/save/load use the existing
+mutation guard. Arguments and NVS success are validated by the node.

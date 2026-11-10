@@ -48,9 +48,22 @@ Status: OPEN / P2; REVIEW_004/F008 = Chatter REVIEW_006/F008.
 Implementation/acceptance OPEN; validation gates перечислены в задаче.
 
 SPP F004 дополняет OPEN TODO_013. Windows FT1 F006 дополняет TODO_049;
-DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_066`.
+DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_067`.
 
 ## Active
+
+### TODO_066 — [Исходящие сообщения и восстановление presentation queue](todos/TODO_066_HUMAN_TX_PRESENTATION_AND_QUEUE_RECOVERY.md)
+
+Status: OPEN / PARTIAL: keeper fix implemented; general design/recovery NOT STARTED. После /keeper,
+который нода распознавала, а ST считал USER, заполнились 4 presentation slots и
+заблокировался обычный ввод. Нужны устойчивость при рассинхронизации command/
+payload classification, finite/recoverable ожидания и понятные исходящие статусы
+с момента Enter; queued/written/node/RF/delivery не смешивать. Узкий keeper
+classification/local-echo fix выполнен в коммите с записью 2026-11-10
+(parent `f350081b945c7b2801dd6236c23072dd61f7458e`); общую задачу он не закрывает.
+Validation 2026-11-10: полный pytest 1472 PASS, compileall/Ruff PASS;
+UI/recovery semantics сначала обсудить; hardware/operator retest OPEN.
+
 
 ### TODO_065 — [todos/TODO_065_TUI_CONCURRENT_OPERATIONS.md](todos/TODO_065_TUI_CONCURRENT_OPERATIONS.md)
 
@@ -331,7 +344,13 @@ Remaining work: align the primary `NODE_OBSERVATION_RECORDING_POLICY.md` and nod
 
 TODO_026 logging-contract investigation is also OPEN and may be scheduled independently when log-format work is selected.
 
-Current operator order (2026-10-22): TODO_064 software fixes по REVIEW_006/F001–F005
+Current operator order (2026-11-10): сохранить одним коммитом узкие исправления ST — сохранение
+F8 в локальный JSON и распознавание /keeper с immediate local echo. TODO_066
+оформлен для общей устойчивости очереди и понятных статусов исходящих сообщений;
+общие design/recovery ещё не запускались; keeper fix отмечен как частично выполненная работа. Firmware SESSION formatting/mode
+filtering обсуждается отдельно, ноды из этой source-задачи не изменяются.
+
+Previous operator order (2026-10-22): TODO_064 software fixes по REVIEW_006/F001–F005
 реализованы; исправлена также F003-регрессия штатного arecord stop по F12, software PASS. Операторский retest после перезапуска ST OPEN. Исторические результаты и BASE+patch evidence сохранены. Gates полной voice feature
 TODO_063 остаются OPEN. Красная панель записи реализована по следующему поручению; software PASS, визуальная проверка оператора OPEN. Аппаратный запуск не выполнялся.
 

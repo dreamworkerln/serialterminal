@@ -25,6 +25,7 @@ CHATTER_TEXT_COMMANDS = frozenset(
         "/bw",
         "/config",
         "/config reset",
+        "/keeper",
         "/heartbeat",
         "/heartbeat on",
         "/heartbeat off",
@@ -82,6 +83,10 @@ def recognized_chatter_command(line: str) -> str | None:
     if candidate.startswith("/bw "):
         return candidate
     if candidate.startswith("/config "):
+        return candidate
+    # Даже невалидный аргумент keeper остаётся локальной командой ноды:
+    # её SYSTEM-ответ не завершает USER presentation и не должен занимать слот.
+    if candidate.startswith("/keeper"):
         return candidate
     if candidate.startswith("/heartbeat"):
         return candidate

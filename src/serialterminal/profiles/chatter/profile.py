@@ -75,6 +75,10 @@ _HUMAN_HELP_LINES = (
     "/sf and /sf N query/set persisted spreading factor",
     "/bw and /bw kHz query/set persisted bandwidth",
     "/config and /config reset show/reset persisted settings",
+    "/keeper shows current load-resistor settings and actual load state",
+    "/keeper on|off and /keeper tx on|off change runtime resistor policy",
+    "/keeper off-ms N and /keeper on-ms N set pause/pulse in milliseconds",
+    "/keeper save|load|saved persist / apply saved / show saved settings",
     "/heartbeat and /heartbeat on|off control runtime heartbeat",
     "/diag and /diag on|off control diagnostics; /diag size N uses N=16..255",
     "/bin BASE64 is the local BINARY USER command used by profile applications",
@@ -129,6 +133,7 @@ class ChatterProfile:
             return command in {
                 "/chat", "/tele", "/both", "/help", "/id", "/version", "/firmware",
                 "/config", "/power", "/freq", "/freq-oob", "/sf", "/bw",
+                "/keeper", "/keeper saved",
                 "/heartbeat", "/diag", "/errors", "/radio read config", "/radio validate config",
             }
         return False
