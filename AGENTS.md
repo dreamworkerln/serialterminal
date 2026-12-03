@@ -176,6 +176,30 @@ For every SerialTerminal source-code change, explicitly review both AGENT_API.md
 
 If a source change materially changes how physical LoRa-Chatter execution must operate or validate behavior, review the sibling observation-workspace hardware skill/policies for consistency. Updating those files is an explicit executor-infrastructure maintenance change on node_observations, not a hidden side effect of a normal hardware run.
 
+## Preparing experiment runners
+
+При подготовке или изменении runner/plan аппаратного прогона соблюдать
+[контракт подготовки runner и evidence](../../AGENTS.md#контракт-подготовки-runner-и-evidence-serialterminal--lora-sack)
+в workspace AGENTS.md. Это обязанность автора оснастки, до передачи hardware
+executor; она не переносит полный operating policy исполнителя в source workspace.
+
+Для каждого критерия приёмки определить обязательные данные и режимы их записи
+по [AGENT_API.md](AGENT_API.md). Если нужны точные bytes или содержимое файлов
+в ST-логах, передавать явный `serialterminal.py agent --log-base64`.
+Без него persisted `data_b64` и BINARY payload редактируются в `<base64>`;
+точные live JSONL responses и `include_events:true` не заменяют сохранение bytes
+на диск. Host-флаг независим от firmware logging settings/profiles.
+Стандартный режим записи допустим, когда его данных достаточно для критериев.
+
+В общий offline check включать regression фактического subprocess argv и
+анализатора для полных и неполных обязательных источников. В план включать
+разрешённую проверку сохранённого evidence до основной нагрузки и финальный
+анализ четырёх ST-логов после graceful close. Число и названия режимов, ожидаемые
+image/capabilities, настройки и физические gates участвующих нод задаёт план.
+При невыполненных предпосылках блокировать зависимый режим; успех другого
+режима не заменяет его проверку и не разрешает прошивку.
+Сохранять границы source/runtime и hardware executor, описанные выше.
+
 ## BLE behavior
 
 The Chatter firmware exposes separate BLE streams for human chat output and machine telemetry.
