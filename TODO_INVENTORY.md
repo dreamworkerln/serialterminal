@@ -54,7 +54,7 @@ DEFERRED по решению оператора сохранён. Next new thema
 
 ### TODO_066 — [Исходящие сообщения и восстановление presentation queue](todos/TODO_066_HUMAN_TX_PRESENTATION_AND_QUEUE_RECOVERY.md)
 
-Status: OPEN / PARTIAL: keeper fix implemented; general design/recovery NOT STARTED. После /keeper,
+Status: OPEN / PARTIAL: keeper and LDRO fixes implemented; general design/recovery NOT STARTED. После /keeper,
 который нода распознавала, а ST считал USER, заполнились 4 presentation slots и
 заблокировался обычный ввод. Нужны устойчивость при рассинхронизации command/
 payload classification, finite/recoverable ожидания и понятные исходящие статусы
@@ -63,6 +63,15 @@ classification/local-echo fix выполнен в коммите с запись
 (parent `f350081b945c7b2801dd6236c23072dd61f7458e`); общую задачу он не закрывает.
 Validation 2026-11-10: полный pytest 1472 PASS, compileall/Ruff PASS;
 UI/recovery semantics сначала обсудить; hardware/operator retest OPEN.
+
+2026-12-07: тот же дефект подтверждён для `/ldro*`; узкий profile-owned fix
+добавляет local echo и bypass полной presentation queue, read-only `/ldro`
+отделён от изменений режима существующим FT1 guard. BASE
+`cb7fb7303c293c2c5dd5c373820b88d11df961f4` + source/tests patch, SHA256 в TODO.
+Regression до fix: 10 FAIL; после fix: targeted 63 PASS, compileall/Ruff PASS;
+полный pytest 1482 PASS / 123.67 s (7 multiprocessing/fork DeprecationWarning).
+Hardware/operator retest OPEN; общая recovery/UI
+модель не реализована, старый процесс ST требуется перезапустить.
 
 
 ### TODO_065 — [todos/TODO_065_TUI_CONCURRENT_OPERATIONS.md](todos/TODO_065_TUI_CONCURRENT_OPERATIONS.md)

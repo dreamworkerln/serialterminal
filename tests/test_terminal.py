@@ -1,5 +1,7 @@
 from datetime import datetime
 
+import pytest
+
 import serialterminal.terminal as terminal_module
 from serialterminal.profiles.chatter import (
     CHATTER_ECHO_TOGGLE,
@@ -677,20 +679,25 @@ def test_human_terminal_renders_serial_busy_connect_error(tmp_path):
         session.log_file.close()
 
 
-def test_keeper_commands_echo_immediately_without_using_user_presentation_slots(tmp_path, monkeypatch):
+@pytest.mark.parametrize("commands, reply", (
+    (["/keeper", "/keeper on", "/keeper off", "/keeper tx on", "/keeper tx off",
+      "/keeper off-ms 10000", "/keeper on-ms 1000", "/keeper save",
+      "/keeper load", "/keeper saved", "/keeper nonsense"],
+     b"[SYS] KEEPER enabled=ON tx=OFF off_ms=10000 on_ms=1000\n"),
+    (["/ldro", "/ldro auto", "/ldro on", "/ldro off", "/ldro table", "/ldro nonsense", "/ldrox"],
+     b"[SYS] LDRO TABLE SAVED effective=ON\n"),
+), ids=("keeper", "ldro"))
+def test_local_commands_echo_immediately_without_using_user_presentation_slots(tmp_path, monkeypatch, commands, reply):
     fake_stdout = FakeStdout()
     monkeypatch.setattr(terminal_module.sys, "stdout", fake_stdout)
     session = _chatter_session(DummyBleLikeTransport(), log_path=tmp_path / "terminal.log")
     try:
-        commands = ["/keeper", "/keeper on", "/keeper off", "/keeper tx on", "/keeper tx off",
-                    "/keeper off-ms 10000", "/keeper on-ms 1000", "/keeper save",
-                    "/keeper load", "/keeper saved", "/keeper nonsense"]
         for _ in range(3):
             for command in commands:
                 session._submit_interactive_line(command)
                 assert session.outgoing.get_nowait() == command
                 assert session._presentation.pending_count() == 0
-                session.write_received(ReceivedChunk("chat", b"[SYS] KEEPER enabled=ON tx=OFF off_ms=10000 on_ms=1000\n"))
+                session.write_received(ReceivedChunk("chat", reply))
         text = "".join(fake_stdout.writes)
         for command in commands:
             assert (command + "\n") in text
@@ -702,7 +709,11 @@ def test_keeper_commands_echo_immediately_without_using_user_presentation_slots(
         session.close_logs()
 
 
-def test_keeper_bypasses_full_presentation_queue_without_discarding_real_user_waiters(tmp_path, monkeypatch):
+@pytest.mark.parametrize("commands", (
+    ("/keeper", "/keeper off", "/keeper saved", "/keeper nonsense"),
+    ("/ldro", "/ldro auto", "/ldro on", "/ldro off", "/ldro table", "/ldro nonsense", "/ldrox"),
+), ids=("keeper", "ldro"))
+def test_local_commands_bypass_full_presentation_queue_without_discarding_real_user_waiters(tmp_path, monkeypatch, commands):
     fake_stdout = FakeStdout()
     monkeypatch.setattr(terminal_module.sys, "stdout", fake_stdout)
     session = _chatter_session(DummyBleLikeTransport(), log_path=tmp_path / "terminal.log")
@@ -712,7 +723,7 @@ def test_keeper_bypasses_full_presentation_queue_without_discarding_real_user_wa
             assert session.outgoing.get_nowait() == text
             session._presentation.mark_sent(text)
         assert session._presentation.pending_count() == 4
-        for command in ("/keeper", "/keeper off", "/keeper saved", "/keeper nonsense"):
+        for command in commands:
             session._submit_interactive_line(command)
             assert session.outgoing.get_nowait() == command
             assert session._presentation.pending_count() == 4

@@ -132,7 +132,7 @@ class ChatterProfile:
             command = recognized_chatter_command(action.text)
             return command in {
                 "/chat", "/tele", "/both", "/help", "/id", "/version", "/firmware",
-                "/config", "/power", "/freq", "/freq-oob", "/sf", "/bw",
+                "/config", "/power", "/freq", "/freq-oob", "/sf", "/bw", "/ldro",
                 "/keeper", "/keeper saved",
                 "/heartbeat", "/diag", "/errors", "/radio read config", "/radio validate config",
             }

@@ -1,9 +1,9 @@
 # Исходящие сообщения: понятные статусы и восстановление presentation queue
 
 TODO-ID: TODO_066
-Status: OPEN / PARTIAL: keeper classification implemented; general design/recovery not started
+Status: OPEN / PARTIAL: keeper and LDRO classification implemented; general design/recovery not started
 Created: 2026-11-07
-Updated: 2026-11-10
+Updated: 2026-12-07
 Source: прямой запрос оператора после блокировки human ввода командами /keeper.
 Observed source base: `dev_tui_exp_recursive_missing@f350081b945c7b2801dd6236c23072dd61f7458e`.
 
@@ -150,3 +150,48 @@ usb_timing_logger.py tools scripts` — PASS; `pytest -q` — 1472 PASS / 123.52
 `git diff --check` — PASS. Lizard с текущими workflow thresholds выполнен advisory:
 149 warnings; они не объявлены исправленными. Это software checks, не полный единый
 local/server CI: общий entrypoint ещё не реализован (TODO_051 OPEN). GitHub CI NOT RUN.
+
+## Checkpoint 2026-12-07: LDRO command classification
+
+По transcript оператора `/ldro auto` и `/ldro on` отклонялись локальным
+`pending presentation queue full; line not sent`. В ST отсутствовало семейство
+`/ldro`: команда ошибочно занимала USER presentation slot и ожидала RF result,
+который локальный ответ LDRO не предоставляет. Конкретный состав четырёх уже
+зависших строк в открытой сессии из transcript не установлен.
+
+Узкое исправление на базе
+`dev_tui_exp_recursive_missing@cb7fb7303c293c2c5dd5c373820b88d11df961f4`:
+
+- [x] `/ldro`, `auto|on|off|table`, неверные аргументы и суффиксы распознаются
+  Chatter profile как локальные команды, сразу отображаются и не занимают USER
+  presentation slots; настоящие pending USER сохраняются, включая полную очередь.
+- [x] Read-only `/ldro` разрешён существующим FT1 guard; изменения режима и
+  невалидный ввод остаются disruptive. Generic terminal/session/transport не
+  приобретают знания о команде или радиоконфигурации.
+- [x] Regression до source-fix: 10 FAIL с прежним кодом. После source-fix:
+  `pytest -q tests/test_presentation.py tests/test_terminal.py tests/test_profiles.py`
+  — 63 PASS; compileall и Ruff — PASS. Проверки выполнены в изолированном
+  `/tmp/serialterminal-ldro-check`, вне ограничивающего sandbox.
+- [x] Полный `pytest -q` — 1482 PASS / 123.67 s; 7 DeprecationWarning о
+  `multiprocessing`/fork в существующих многопоточных tests. `git diff --check` — PASS.
+- [ ] Hardware/operator retest после перезапуска ST — NOT RUN.
+
+Source+tests patch SHA256 (`git diff --binary -- src tests`):
+`15a8c838f6146adfcd3f5e9b4fe8eb8495da2cf1b57eef463ebde3f956802b3f`.
+
+Read-only сверка firmware выполнена через GitHub на
+`dreamworkerln/lora-sack-protocol@470cde09b61bd2ac9428d0492bf3842434e8917a`:
+`TerminalIo.cpp` обрабатывает `/ldro*` локально, в том числе INVALID. По
+`RadioConfigValues.hpp` и `RadioService::configureLoRaRate()` AUTO использует
+RadioLib и порог 16000 us; TABLE принудительно задаёт LDRO по правилу 4000 us.
+При SF12/BW500 длительность символа 8192 us: AUTO даёт OFF, TABLE — ON.
+`effective` в ответах Scheduler вычисляется из accepted/requested config;
+это не аппаратный readback. Фактический LDRO bit проверяется отдельным radio
+read/validate. Firmware и настройки нод этой задачей не менялись.
+
+README.md дополнен описанием `/ldro` и необходимого перезапуска ST.
+ARCHITECTURE.md, AGENT_API.md и repo-local agent skill сверены: классификация
+остаётся profile-owned, общий JSONL/API contract не меняется. Общая recovery/UI
+модель по-прежнему NOT IMPLEMENTED; исправление не очищает старую очередь в уже
+запущенном процессе. Для загрузки изменения нужен перезапуск ST. Commit/push и
+GitHub CI не выполнялись.

@@ -23,6 +23,7 @@ CHATTER_TEXT_COMMANDS = frozenset(
         "/freq-oob off",
         "/sf",
         "/bw",
+        "/ldro",
         "/config",
         "/config reset",
         "/keeper",
@@ -81,6 +82,10 @@ def recognized_chatter_command(line: str) -> str | None:
     if candidate.startswith("/sf "):
         return candidate
     if candidate.startswith("/bw "):
+        return candidate
+    # Firmware отвечает локальным CFG INVALID и на неверный суффикс /ldro;
+    # такой ввод тоже не должен ждать результата USER-передачи.
+    if candidate.startswith("/ldro"):
         return candidate
     if candidate.startswith("/config "):
         return candidate

@@ -830,3 +830,9 @@ Chatter `/keeper` commands are echoed immediately as local node commands and do
 not occupy USER presentation slots. Read-only `/keeper` and `/keeper saved` remain
 non-disruptive controls during file transfer; setters/save/load use the existing
 mutation guard. Arguments and NVS success are validated by the node.
+
+Chatter `/ldro` and `/ldro auto|on|off|table` use the same local-command
+presentation, including invalid arguments: they remain usable when the USER
+presentation queue is full. Read-only `/ldro` is non-disruptive during file
+transfer; mode changes remain guarded. Restart SerialTerminal after updating
+to load this classification and discard stale presentation state.

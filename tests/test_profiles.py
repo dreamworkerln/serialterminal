@@ -154,3 +154,11 @@ def test_keeper_readonly_actions_and_mutations_are_separate():
     for command in ("/keeper on", "/keeper off", "/keeper tx on", "/keeper tx off",
                     "/keeper off-ms 10000", "/keeper on-ms 1000", "/keeper save", "/keeper load"):
         assert not CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))
+
+
+def test_ldro_query_is_non_disruptive_but_mode_changes_are_not():
+    from serialterminal.profiles.base import SendLine
+
+    assert CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(" \t/ldro \x7f"))
+    for command in ("/ldro auto", "/ldro on", "/ldro off", "/ldro table", "/ldro nonsense", "/ldrox"):
+        assert not CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))

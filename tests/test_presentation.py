@@ -38,6 +38,15 @@ def test_command_recognition_matches_firmware_boundary_trim():
     assert recognized_chatter_command(" hello ") is None
 
 
+@pytest.mark.parametrize("command", (
+    "/ldro", "/ldro auto", "/ldro on", "/ldro off", "/ldro table",
+    "/ldro nonsense", "/ldrox",
+))
+def test_ldro_command_uses_local_presentation(command):
+    assert recognized_chatter_command(" \t" + command + " \x7f") == command
+    assert recognized_chatter_command("text " + command) is None
+
+
 def test_success_marker_resolves_sent_user_payload():
     tracker = ChatterPresentation()
     assert tracker.submit_payload("hello")
