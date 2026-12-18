@@ -80,6 +80,8 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
         session._submit_interactive_line("/diag size 100")
         session._submit_interactive_line("/diag size 1")
         session._submit_interactive_line("/diag off")
+        session._submit_interactive_line("/fhss role master")
+        session._submit_interactive_line("/fhss on")
 
         assert capsys.readouterr().out == (
             "/help\n/version\n/firmware\n"
@@ -87,6 +89,7 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
             "/freq-oob on\n/sf 9\n/bw 31.25\n/config reset\n"
             "/heartbeat off\n/diag\n/diag size 100\n"
             "/diag size 1\n/diag off\n"
+            "/fhss role master\n/fhss on\n"
         )
         assert sent == [
             "/help",
@@ -104,6 +107,8 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
             "/diag size 100",
             "/diag size 1",
             "/diag off",
+            "/fhss role master",
+            "/fhss on",
         ]
         assert session._presentation is not None
         assert session._presentation.pending_count() == 0

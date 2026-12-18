@@ -21,6 +21,9 @@ def test_command_recognition_matches_firmware_boundary_trim():
     assert recognized_chatter_command("/bw 31.25") == "/bw 31.25"
     assert recognized_chatter_command("/config") == "/config"
     assert recognized_chatter_command("/config reset") == "/config reset"
+    for command in ("/fhss", "/fhss on", "/fhss off", "/fhss role master", "/fhss role slave"):
+        assert recognized_chatter_command(command) == command
+    assert recognized_chatter_command("/fhss-invalid") is None
     assert recognized_chatter_command("/heartbeat") == "/heartbeat"
     assert recognized_chatter_command("/heartbeat on") == "/heartbeat on"
     assert recognized_chatter_command("/heartbeat nonsense") == "/heartbeat nonsense"

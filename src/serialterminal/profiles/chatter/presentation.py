@@ -26,6 +26,7 @@ CHATTER_TEXT_COMMANDS = frozenset(
         "/config",
         "/config reset",
         "/keeper",
+        "/fhss",
         "/heartbeat",
         "/heartbeat on",
         "/heartbeat off",
@@ -89,6 +90,8 @@ def recognized_chatter_command(line: str) -> str | None:
     if candidate.startswith("/keeper"):
         return candidate
     if candidate.startswith("/heartbeat"):
+        return candidate
+    if candidate.startswith("/fhss "):
         return candidate
     if candidate.startswith("/diag"):
         return candidate
