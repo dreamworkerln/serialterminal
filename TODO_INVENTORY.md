@@ -48,7 +48,14 @@ Status: OPEN / P2; REVIEW_004/F008 = Chatter REVIEW_006/F008.
 Implementation/acceptance OPEN; validation gates перечислены в задаче.
 
 SPP F004 дополняет OPEN TODO_013. Windows FT1 F006 дополняет TODO_049;
-DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_067`.
+DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_068`.
+
+## DS-FHSS
+
+Задача экспериментальной ветки. Выполняется параллельно с изменениями Chatter; приоритеты основных веток ведутся отдельно.
+
+- [TODO_067 — SerialTerminal — доступность управления при потере связи](todos/TODO_067_FHSS_LINK_LOSS_TUI_CONTROL.md) — OPEN.
+
 
 ## Active
 
