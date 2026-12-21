@@ -57,8 +57,8 @@ class GenericProfile:
     def human_screen_text(self, text: str) -> str:
         return text
 
-    def human_line_visible(self, stream: str, line: str) -> bool:
-        del line
+    def human_line_visible(self, stream: str, line: str, *, view: str | None = None) -> bool:
+        del line, view
         return stream in self.human_console_streams()
 
     def device_help_action(self) -> ProfileAction | None:

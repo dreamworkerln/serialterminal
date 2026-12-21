@@ -14,6 +14,7 @@ CHATTER_TEXT_COMMANDS = frozenset(
         "/version",
         "/firmware",
         "/errors",
+        "/log",
         "/radio read config",
         "/radio validate config",
         "/power",
@@ -94,6 +95,8 @@ def recognized_chatter_command(line: str) -> str | None:
     if candidate.startswith("/fhss "):
         return candidate
     if candidate.startswith("/diag"):
+        return candidate
+    if candidate.startswith("/log "):
         return candidate
     if candidate.startswith("/bin "):
         return candidate

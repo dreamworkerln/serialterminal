@@ -358,8 +358,8 @@ For the bundled `chatter` profile, controller-specific ownership currently inclu
 
 - `/id` connect preamble for the agent session path;
 - Chatter human command/hotkey/presentation behavior;
-- BLE `0003 -> chat` plus optional `0004 -> telemetry` mapping;
-- command classification helpers and Chatter presentation state;
+- BLE `0003 -> chat` mapping for USER, SYS, JSON LOG and `/m1`;
+- command classification, Chatter presentation state and per-session CHAT/LOG/BOTH view filtering. Logger levels remain firmware settings applied through `/log`;
 - the `chatter.reliable_user` sweep adapter, including Chatter quiet-state preparation through existing commands, command/config application and reliable-USER operational settlement;
 - host-side Chatter sweep isolation semantics: profile preparation plus generic SerialTerminal session ownership; no firmware `/sweep` command or wire-level sweep identity is part of this contract;
 - Chatter local machine codec/correlation/link settlement and explicit legacy BINARY-presentation compatibility, implementing generic `BinaryUserTransport`; human DELIVERY telemetry remains diagnostic only.

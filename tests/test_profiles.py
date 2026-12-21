@@ -1,11 +1,9 @@
-from serialterminal.profiles import SendBytes, SendLine
+from serialterminal.profiles import SelectView, SendBytes, SendLine
 from serialterminal.profiles.chatter import (
     CHATTER_ECHO_TOGGLE,
     CHATTER_HELP_COMMAND,
     CHATTER_ID_COMMAND,
-    CHATTER_OUTPUT_MODE_COMMANDS,
     CHATTER_PROFILE,
-    CHATTER_TELEMETRY_TX_UUID,
 )
 from serialterminal.profiles.chatter.presentation import ChatterPresentation
 from serialterminal.terminal import TerminalSession
@@ -42,17 +40,19 @@ def test_chatter_profile_preserves_current_controller_conveniences():
     assert CHATTER_PROFILE.device_help_action() == SendLine(CHATTER_HELP_COMMAND)
     assert CHATTER_PROFILE.human_hotkeys() == (
         ("1", "output_chat"),
-        ("2", "output_telemetry"),
+        ("2", "output_log"),
         ("3", "output_both"),
         ("c", "output_chat"),
-        ("t", "output_telemetry"),
+        ("l", "output_log"),
+        ("t", "output_log"),
         ("b", "output_both"),
         ("e", "echo"),
     )
 
     actions = CHATTER_PROFILE.human_actions()
-    for action, command in CHATTER_OUTPUT_MODE_COMMANDS.items():
-        assert actions[action] == SendBytes(command.encode("ascii"))
+    assert actions["output_chat"] == SelectView("CHAT")
+    assert actions["output_log"] == SelectView("LOG")
+    assert actions["output_both"] == SelectView("BOTH")
     assert actions["echo"] == SendBytes(CHATTER_ECHO_TOGGLE.encode("ascii"))
 
     assert CHATTER_PROFILE.recognized_command("  /reboot  ") == "/reboot"
@@ -69,9 +69,6 @@ def test_chatter_raw_hotkey_actions_do_not_append_configured_eol(tmp_path):
     )
     try:
         actions = CHATTER_PROFILE.human_actions()
-        assert session._profile_action_bytes(actions["output_chat"]) == b"\x141"
-        assert session._profile_action_bytes(actions["output_telemetry"]) == b"\x142"
-        assert session._profile_action_bytes(actions["output_both"]) == b"\x143"
         assert session._profile_action_bytes(actions["echo"]) == b"\x14e"
     finally:
         session.log_file.close()
@@ -86,7 +83,6 @@ def test_chatter_profile_describes_existing_ble_layout():
         for item in config.receive_streams
     ) == (
         (NUS_TX_UUID, "chat", True),
-        (CHATTER_TELEMETRY_TX_UUID, "telemetry", False),
     )
 
 

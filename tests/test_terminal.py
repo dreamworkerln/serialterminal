@@ -4,7 +4,6 @@ import serialterminal.terminal as terminal_module
 from serialterminal.profiles.chatter import (
     CHATTER_ECHO_TOGGLE,
     CHATTER_HELP_COMMAND,
-    CHATTER_OUTPUT_MODE_COMMANDS,
     CHATTER_PROFILE,
 )
 from serialterminal.terminal import TerminalSession
@@ -62,30 +61,49 @@ def test_stream_visibility_and_hotkeys_are_profile_driven(tmp_path):
         log_path=tmp_path / "terminal.log",
     )
     try:
-        assert not hasattr(session, "view_mode")
+        assert session._console_view is None
         assert session._received_visible("chat")
         assert not session._received_visible("telemetry")
         assert session._received_visible("main")
-        assert len(session._build_key_bindings().bindings) == 12
+        assert len(session._build_key_bindings().bindings) == 13
     finally:
         session.log_file.close()
 
 
-def test_device_output_hotkeys_queue_matching_chatter_commands(tmp_path):
+def test_output_hotkeys_filter_new_log_records_locally(tmp_path):
+    screen = []
     session = _chatter_session(
         DummyBleLikeTransport(),
         log_path=tmp_path / "terminal.log",
+        screen_writer=screen.append,
     )
+    log = ('@log {"v":1,"logger":"radio.rx","level":"WARN","ts_us":1,'
+           '"priority":"background","event":"message","data":{"message":"a\u2028b"}}\n')
+    chat = "< [10/9 Q100] hello\n"
+    system = "[SYS] LOG override radio.rx WARN ble\n"
     try:
-        for action in ("output_chat", "output_telemetry", "output_both"):
-            session._handle_control(action)
-            assert session.outgoing.get_nowait() == (
-                CHATTER_OUTPUT_MODE_COMMANDS[action].encode("ascii")
-            )
+        payload = (log + chat + system).encode()
+        session.write_received(ReceivedChunk("chat", payload))
+        assert screen == [chat, system]
 
+        for action, expected in (
+            ("output_log", [log, system]),
+            ("output_both", [log, chat, system]),
+            ("output_chat", [chat, system]),
+        ):
+            session._handle_control(action)
+            assert session.outgoing.empty()
+            screen.clear()
+            split = payload.index("\u2028".encode()) + 1
+            session.write_received(ReceivedChunk("chat", payload[:split]))
+            session.write_received(ReceivedChunk("chat", payload[split:]))
+            assert screen == expected
+
+        session._submit_interactive_line("/log set radio.rx WARN ble")
+        assert session.outgoing.get_nowait() == "/log set radio.rx WARN ble"
+        assert session._presentation.pending_count() == 0
         transcript = (tmp_path / "terminal.log").read_text()
-        assert "Chatter output" not in transcript
-        assert "queued" not in transcript
+        assert transcript.count(log.removesuffix("\n")) == 4
     finally:
         session.log_file.close()
 
@@ -135,7 +153,7 @@ def test_help_hotkey_is_equivalent_to_full_help(tmp_path):
         transcript = (tmp_path / "terminal.log").read_text()
         assert "[serialterminal hotkeys]" in transcript
         assert "/chat /tele /both /echo /reboot" in transcript
-        assert "background/transcript-only" in transcript
+        assert "BLE 0003 carries CHAT, SYS and JSON LOG" in transcript
         assert "full help (this list + Chatter /help)" in transcript
     finally:
         session.log_file.close()

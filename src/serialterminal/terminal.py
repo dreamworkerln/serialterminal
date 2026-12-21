@@ -3,6 +3,7 @@ from __future__ import annotations
 import codecs
 from dataclasses import dataclass
 import os
+import re
 import sys
 import threading
 from datetime import datetime
@@ -20,6 +21,7 @@ from .timing import TimingTrace
 from .profiles import (
     GENERIC_PROFILE,
     ProfileAction,
+    SelectView,
     SendBytes,
     SendLine,
     TerminalProfile,
@@ -71,6 +73,7 @@ class TerminalSession(ManagedSession):
         self.output_lock = threading.Lock()
         self.decode_lock = threading.Lock()
         self._presentation = self.profile.make_presentation()
+        self._console_view: str | None = None
         self._received_decoders = {}
         self._received_line_buffers = {}
 
@@ -222,14 +225,11 @@ class TerminalSession(ManagedSession):
         """Return complete decoded lines while retaining one partial tail per stream."""
         with self.decode_lock:
             combined = self._received_line_buffers.get(stream, "") + text
-            lines = combined.splitlines(keepends=True)
-
-            if lines and not lines[-1].endswith(("\n", "\r")):
-                self._received_line_buffers[stream] = lines.pop()
-            else:
-                self._received_line_buffers[stream] = ""
-
-            return lines
+            # Unicode-разделители внутри JSON-строк — содержимое,
+            # а границы записей console задают только CR и LF.
+            parts = re.split(r"(\r\n|\r|\n)", combined)
+            self._received_line_buffers[stream] = parts[-1]
+            return [body + ending for body, ending in zip(parts[::2], parts[1::2])]
 
     def _reset_received_decoders(self) -> None:
         """Discard incomplete characters/lines when a transport connection changes."""
@@ -238,7 +238,7 @@ class TerminalSession(ManagedSession):
             self._received_line_buffers.clear()
 
     def _received_line_visible(self, stream: str, line: str) -> bool:
-        return self.profile.human_line_visible(stream, line)
+        return self.profile.human_line_visible(stream, line, view=self._console_view)
 
     def write_received(self, chunk: ReceivedChunk) -> None:
         if not chunk.data:
@@ -321,6 +321,11 @@ class TerminalSession(ManagedSession):
         return True
 
     def _queue_profile_action(self, action: ProfileAction) -> bool:
+        if isinstance(action, SelectView):
+            with self.output_lock:
+                self._console_view = action.name
+                self._screen_write(f"[serialterminal] view {action.name}\n")
+            return True
         if isinstance(action, SendLine):
             return self.send_line(action.text)
         if isinstance(action, SendBytes):

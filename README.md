@@ -245,7 +245,6 @@ chatter
     /id connect preamble for USB Serial
     Chatter help/hotkeys/presentation
     BLE 0003 -> chat + one controller-owned identity announcement per connection
-    optional BLE 0004 -> telemetry
     BINARY USER + FT1 file-transfer capability
 ```
 
@@ -294,7 +293,7 @@ Profile presentation filters machine/BINARY lines independently of file activity
 useful human output remains visible. UTF-8 basename length is checked before file
 preparation or FT1 admission: Chatter currently allows 162 bytes including extension.
 An overlong name prints «Имя файла слишком длинное» without starting or renaming it.
-FT1 does not change CHAT/TELEMETRY/BOTH and does not require DELIVERY telemetry; Chatter local backpressure uses exact `> [BINARY]`
+FT1 is independent of the local CHAT/LOG/BOTH view and of delivery diagnostics; Chatter local backpressure uses exact `> [BINARY]`
 settlement (protected LINK_OK or explicit legacy first-TxDone presentation), while
 remote completion remains MISSING/RESULT based. DATA chunks
 with an incorrect length are discarded without losing the partial file; END/MISSING
@@ -352,7 +351,7 @@ retains the old presentation/mode limits. See [the shared contract](CHATTER_MACH
 - base64 payloads в любых log-файлах по умолчанию заменяются на `<base64>`; raw persistence включается только `--log-base64`;
 - `LF`, `CRLF` или `CR` после `Enter`.
 
-Chatter-specific возможности — `/id`, `/help`, output/echo shortcuts, `chat`/`telemetry`, pending USER/ECHO presentation и optional BLE `0004` — принадлежат bundled `chatter` profile, а не generic default.
+Профиль `chatter` определяет команды `/id` и `/help`, клавиши видов и echo, представление USER/ECHO и разбор JSON LOG.
 
 
 Chatter BINARY USER presentation не выводит raw base64 в human TUI/classic screen:
@@ -560,13 +559,20 @@ Ctrl+T ?       SerialTerminal help
 
 ```text
 Ctrl+T 1/c     Chatter human console: CHAT
-Ctrl+T 2/t     Chatter human console: TELEMETRY
+Ctrl+T 2/l     Chatter human console: LOG
 Ctrl+T 3/b     Chatter human console: BOTH
 Ctrl+T e       Chatter echo mode toggle
 Ctrl+T ?       local help + Chatter /help
 ```
 
-Chatter shortcut actions `Ctrl+T 1/2/3/e` (и aliases `c/t/b`) используют `SendBytes` и отправляют exact two-byte raw ABI `14 31/32/33/65` без configured EOL. Human-readable `/chat`, `/tele`, `/both` и `/echo` остаются обычными line-oriented командами и отправляются после Enter с выбранным line ending.
+Виды `CHAT` (по умолчанию), `LOG` и `BOTH` переключаются локально.
+Системные ответы видны во всех видах. Входящие записи сохраняются в основном
+`.log` независимо от вида. Для выбора диагностики на ноде служит
+`/log set <logger> <level> <usb|ble>`. JSON LOG приходит строками с префиксом
+`@log `. Клавиша `t` также открывает вид `LOG`.
+
+`Ctrl+T e` отправляет два байта `14 65` без EOL. Текстовые команды отправляются
+после Enter с выбранным line ending.
 
 ## Chatter profile
 
@@ -579,9 +585,7 @@ Human-readable команды отправляются контроллеру о
 ```text
 /help        show Chatter help
 /id          show canonical node identity
-/chat        human console CHAT
-/tele        human console TELEMETRY
-/both        human console BOTH
+/log set <logger> <level> <usb|ble>   select diagnostics at the node
 /echo        toggle diagnostic echo mode
 /cancel      cancel reliable USER retry / one unsent queued USER
 /cancel all  stop current retry and clear queued USER messages
@@ -624,7 +628,7 @@ hello
 
 Plain `hello` означает только «это было отправлено пользователем в controller», а не RF success.
 
-Background BLE `0004` telemetry не участвует в human pending-presentation resolution. В human frontend completed telemetry lines сохраняются в timestamped primary `.log`; agent сохраняет raw transport events в forensic records.
+JSON LOG не меняет pending USER/ECHO. Human frontend сохраняет эти записи в timestamped primary `.log`, а agent сохраняет transport events в forensic records.
 
 Если связь пропала после transport write, но до firmware outcome, sent-but-unresolved payload раскрывается как plain local line. Payload, который ещё не был физически записан в transport, остаётся pending и может быть отправлен обычным reconnect retry.
 
@@ -653,9 +657,7 @@ Host-side presentation state не является доказательство�
 ```text
 HELP       /help
 ID         /id
-CHAT       /chat       or HEX 14 31
-TELEMETRY  /tele       or HEX 14 32
-BOTH       /both       or HEX 14 33
+LOG        /log set <logger> <level> ble
 ECHO       /echo       or HEX 14 65
 REBOOT     /reboot
 ```
@@ -674,7 +676,7 @@ INPUT / RX              6E400002-B5A3-F393-E0A9-E50E24DCCA9E
 OUTPUT / TX             6E400003-B5A3-F393-E0A9-E50E24DCCA9E -> stream main
 ```
 
-`BleNusTransport` получает write characteristic и receive UUID/stream mapping как конфигурацию; transport runtime не требует Chatter `0004` semantics.
+`BleNusTransport` получает write characteristic и receive UUID/stream mapping через конфигурацию профиля.
 
 ### Chatter
 
@@ -683,13 +685,12 @@ Chatter profile задаёт:
 ```text
 NUS service             6E400001-B5A3-F393-E0A9-E50E24DCCA9E
 INPUT / RX              6E400002-B5A3-F393-E0A9-E50E24DCCA9E
-PRIMARY / human TX      6E400003-B5A3-F393-E0A9-E50E24DCCA9E -> stream chat
-MACHINE TELEMETRY       6E400004-B5A3-F393-E0A9-E50E24DCCA9E -> stream telemetry (optional)
+OUTPUT / TX             6E400003-B5A3-F393-E0A9-E50E24DCCA9E -> stream chat
 ```
 
-Human console на `0003` следует режиму Chatter firmware. При первой notification-подписке на `0003` firmware публикует canonical `[SYS] CHATTER NODE ...` ровно один раз для текущего BLE connection epoch; повторная запись CCCD в том же соединении identity не дублирует. Если `0004` существует, profile подписывает transport на него best-effort как отдельный background stream. Отсутствие `0004` не делает BLE connection невалидным.
-
-Human terminal не показывает background `telemetry` stream в normal console только из-за подписки. Agent и forensic log сохраняют его отдельно.
+Через `0003` идут USER, SYS, JSON LOG и `/m1`. При первой notification-подписке
+на `0003` firmware публикует canonical `[SYS] CHATTER NODE ...` ровно один раз
+для текущего BLE connection epoch. `0004` зарезервирована на ноде.
 
 ## Line editing и отправка
 
@@ -735,7 +736,7 @@ Bluetooth scanner
 
 На время scanner текущий transport отключается и reconnect ставится на паузу. После выхода terminal снова пытается подключиться к тому же sticky target. Набранная, но ещё не отправленная строка сохраняется.
 
-BLE scanner активно подтверждает standard NUS capability: наличие RX `0002` и TX `0003`. Он не классифицирует Chatter `0004` и не хранит generic `CHAT`/`TELEMETRY` capabilities; optional `0004` остаётся runtime concern профиля `chatter` при реальном open.
+BLE scanner активно подтверждает standard NUS capability по RX `0002` и TX `0003`.
 
 Classic scanner делает BR/EDR discovery через BlueZ (`bluetoothctl`, fallback `hcitool`), SDP browse через `sdptool` и ищет Serial Port Profile / UUID `0x1101` и RFCOMM channel.
 

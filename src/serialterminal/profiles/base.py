@@ -20,7 +20,12 @@ class SendBytes:
     data: bytes
 
 
-ProfileAction: TypeAlias = SendLine | SendBytes
+@dataclass(frozen=True)
+class SelectView:
+    name: str
+
+
+ProfileAction: TypeAlias = SendLine | SendBytes | SelectView
 
 
 @dataclass(frozen=True)
@@ -110,7 +115,7 @@ class TerminalProfile(Protocol):
     def human_screen_text(self, text: str) -> str:
         ...
 
-    def human_line_visible(self, stream: str, line: str) -> bool:
+    def human_line_visible(self, stream: str, line: str, *, view: str | None = None) -> bool:
         ...
 
     def device_help_action(self) -> ProfileAction | None:

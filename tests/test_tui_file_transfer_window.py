@@ -95,7 +95,7 @@ def test_console_presentation_and_queries_preserve_file_identity(state, line):
     assert tui.input_text == ""
 
 
-@pytest.mark.parametrize("key", ["1", "2", "3", "c", "t", "b"])
+@pytest.mark.parametrize("key", ["1", "2", "3", "c", "l", "t", "b"])
 def test_profile_output_hotkeys_use_same_path_during_transfer(key):
     tui = make_tui()
     original = tui._file_transfer.value.copy()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import json
 from types import MappingProxyType
 
 from ...settings import DEFAULTS
@@ -17,6 +18,7 @@ from ..base import (
     PresentationAdapter,
     ProfileAction,
     ReceiveCharacteristic,
+    SelectView,
     SendBytes,
     SendLine,
     ProfileBinaryUserAdapter,
@@ -33,38 +35,31 @@ from .tui import ChatterTuiPanel
 
 
 CHATTER_ECHO_TOGGLE = "\x14e"
-CHATTER_OUTPUT_MODE_COMMANDS = {
-    "output_chat": "\x141",
-    "output_telemetry": "\x142",
-    "output_both": "\x143",
-}
 CHATTER_HELP_COMMAND = "/help"
 CHATTER_ID_COMMAND = "/id"
-CHATTER_TELEMETRY_TX_UUID = "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
-
-# Raw Chatter controls являются двухбайтовым wire ABI. Human hotkeys отправляют
-# их как exact bytes без configured EOL; текстовые /chat, /tele, /both и /echo
-# по-прежнему идут через обычный line-oriented input path.
+# Echo остаётся двухбайтовой командой без EOL. Виды управляют локальным
+# отображением и не отправляют на ноду команды /chat, /tele или /both.
 _HUMAN_ACTIONS = MappingProxyType(
     {
-        **{
-            action: SendBytes(command.encode("ascii"))
-            for action, command in CHATTER_OUTPUT_MODE_COMMANDS.items()
-        },
+        "output_chat": SelectView("CHAT"),
+        "output_log": SelectView("LOG"),
+        "output_both": SelectView("BOTH"),
         "echo": SendBytes(CHATTER_ECHO_TOGGLE.encode("ascii")),
     }
 )
 _HUMAN_HOTKEYS = (
     ("1", "output_chat"),
-    ("2", "output_telemetry"),
+    ("2", "output_log"),
     ("3", "output_both"),
     ("c", "output_chat"),
-    ("t", "output_telemetry"),
+    ("l", "output_log"),
+    ("t", "output_log"),
     ("b", "output_both"),
     ("e", "echo"),
 )
 _HUMAN_HELP_LINES = (
-    "BLE 0004 telemetry is background/transcript-only; normal console follows 0003",
+    "BLE 0003 carries CHAT, SYS and JSON LOG",
+    "/log set <logger> <level> <usb|ble> selects diagnostics at the node",
     "/chat /tele /both /echo /reboot are sent unchanged to Chatter",
     "/cancel /cancel all are sent unchanged to Chatter",
     "/id requests the canonical Chatter node identity",
@@ -86,7 +81,7 @@ _HUMAN_HELP_LINES = (
     "TUI F5 sends a file; Esc/F6 asks to cancel; F7 background",
     "/help requests Chatter help",
     "Ctrl+T 1/c   Chatter human console: CHAT",
-    "Ctrl+T 2/t   Chatter human console: TELEMETRY",
+    "Ctrl+T 2/l   Chatter human console: LOG",
     "Ctrl+T 3/b   Chatter human console: BOTH",
     "Ctrl+T e     Chatter echo mode toggle",
     "Ctrl+T ?     full help (this list + Chatter /help)",
@@ -97,16 +92,7 @@ _SWEEP_ADAPTERS: Mapping[str, SweepAdapterFactory] = MappingProxyType(
 _BLE_CONFIG = BleProfileConfig(
     write_characteristic=NUS_RX_UUID,
     chooser_requires_nus=True,
-    receive_streams=(
-        ReceiveCharacteristic(NUS_TX_UUID, "chat"),
-        # 0004 опционален: отсутствие telemetry characteristic не должно
-        # ронять connection; human console остаётся на standard NUS TX.
-        ReceiveCharacteristic(
-            CHATTER_TELEMETRY_TX_UUID,
-            "telemetry",
-            required=False,
-        ),
-    ),
+    receive_streams=(ReceiveCharacteristic(NUS_TX_UUID, "chat"),),
 )
 
 
@@ -127,8 +113,8 @@ class ChatterProfile:
 
     def human_action_is_non_disruptive(self, action: ProfileAction) -> bool:
         # Классификация принадлежит контроллеру, без знания FT1 или его состояний.
-        if isinstance(action, SendBytes):
-            return action.data in {value.encode("ascii") for value in CHATTER_OUTPUT_MODE_COMMANDS.values()}
+        if isinstance(action, SelectView):
+            return True
         if isinstance(action, SendLine):
             command = recognized_chatter_command(action.text)
             return command in {
@@ -136,6 +122,7 @@ class ChatterProfile:
                 "/config", "/power", "/freq", "/freq-oob", "/sf", "/bw",
                 "/keeper", "/keeper saved",
                 "/fhss", "/heartbeat", "/diag", "/errors", "/radio read config", "/radio validate config",
+                "/log", "/log modules", "/log saved", "/log ble-drops",
             }
         return False
 
@@ -148,14 +135,20 @@ class ChatterProfile:
     def human_screen_text(self, text: str) -> str:
         return redact_binary_human_text(text)
 
-    def human_line_visible(self, stream: str, line: str) -> bool:
+    def human_line_visible(self, stream: str, line: str, *, view: str | None = None) -> bool:
         # Firmware отделяет machine frames пустыми строками. Они не несут
         # human output и не должны прокручивать экран после скрытого /m1.
-        return (
-            stream in self.human_console_streams()
-            and bool(line.strip())
-            and not is_binary_presentation_line(line)
-        )
+        if stream not in self.human_console_streams() or not line.strip() or is_binary_presentation_line(line):
+            return False
+        if line.startswith("@log "):
+            try:
+                record = json.loads(line[5:])
+            except ValueError:
+                pass
+            else:
+                if isinstance(record, dict) and record.get("v") == 1 and isinstance(record.get("logger"), str):
+                    return view in {"LOG", "BOTH"}
+        return view != "LOG" or not line.startswith(("> ", "< "))
 
     def device_help_action(self) -> ProfileAction | None:
         return SendLine(CHATTER_HELP_COMMAND)
