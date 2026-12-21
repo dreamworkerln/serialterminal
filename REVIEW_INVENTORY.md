@@ -4,12 +4,13 @@
 Методика проверки: [REVIEWER.md](REVIEWER.md).
 Задачи по исправлениям: [TODO_INVENTORY.md](TODO_INVENTORY.md).
 
-Next new review ID: `REVIEW_009`.
+Next new review ID: `REVIEW_010`.
 
 ## Review registry
 
 | REVIEW-ID / report | Date UTC | Scope | Reviewed commit | Base | Status | Verdict | TODO / previous / follow-up |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| [REVIEW_009 — FT1 repair](reviews/REVIEW_009_FT1_REPAIR_REQUESTS.md) | 2026-12-21 | MRF2, compact MISSING, END, resume, стоимость досылки | [52a6f82b2b173020d1da34f671e9b29607f08279](https://github.com/dreamworkerln/serialterminal/commit/52a6f82b2b173020d1da34f671e9b29607f08279) | N/A — snapshot | COMPLETE | RED (software efficiency) | F001 → [TODO_072](todos/TODO_072_FT1_END_COMPLETENESS.md), F002 → [TODO_071](todos/TODO_071_FT1_REPAIR_REQUEST_EFFICIENCY.md), повреждение DATA → [TODO_073](todos/TODO_073_FT1_DATA_CORRUPTION_LOCALIZATION.md) |
 | [REVIEW_008 — BLE/USB Chatter](reviews/REVIEW_008_CHATTER_TRANSPORT_SYNCHRONIZATION.md) | 2026-12-20 | RX/TX, поколения соединения, классификация ошибок записи и USB close | [a19fadb7d3497b192511e369d4aec70504649d60](https://github.com/dreamworkerln/serialterminal/commit/a19fadb7d3497b192511e369d4aec70504649d60) | N/A — snapshot | COMPLETE | RED (software) | F001/F002 → TODO_068, F003 → TODO_069, F004 → TODO_070 |
 | [REVIEW_007](reviews/REVIEW_007_FULL_CODEBASE_IAR.md) | 2026-10-25 | Full-codebase ИАР: core read line-by-line by reviewer (FT1 stack, transports base/serial/ble_nus, session, agent_core, sweep, chatter machine/binary adapters), UI/voice/CLI by subagent with cross-verification; machine protocol cross-checked vs V1 spec+firmware; ruff+compileall+1448 tests executed | [f350081b945c7b2801dd6236c23072dd61f7458e](https://github.com/dreamworkerln/serialterminal/commit/f350081b945c7b2801dd6236c23072dd61f7458e) | N/A — snapshot | COMPLETE | RED (software; 1×Medium F001 Ctrl+Q/IXON VERIFIED, 8×Low, 1×Info; core clean, no Critical/High) | no new TODO yet; REVIEW_006/TODO_064 software-PASS re-verified, operator retest OPEN; REVIEW_003/TODO_053 invariants confirmed; lizard NOT RUN; previous REVIEW_006 |
 | [REVIEW_006](reviews/REVIEW_006_CODEC2_VOICE_IMPLEMENTATION.md) | 2026-10-21 | Agent Codec2 implementation: voice/audio lifecycle, SDK interop, FT1/TUI regression subsets | [8a9d91dc03630dec88c67ca0282a12dcff9ae89b](https://github.com/dreamworkerln/serialterminal/commit/8a9d91dc03630dec88c67ca0282a12dcff9ae89b) | `989118042f2c4030bcde8bc328540ac67e14faed` | COMPLETE | RED (voice lifecycle) | F001–F005 reproduced, 2 HIGH / 3 MEDIUM; related TODO_063; previous REVIEW_005; 294 tests + real SDK interop PASS, full CI/audio/radio NOT RUN; разобрано в TODO_064; TODO_064 software PASS incl. arecord status-1 correction; operator retest OPEN, historical review RED preserved |

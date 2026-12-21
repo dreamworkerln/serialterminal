@@ -37,7 +37,6 @@ class FileTransferManager(core.FileTransferManager):
     _handle_meta = recursive._handle_meta
     _handle_sender_cancel = resumable._handle_sender_cancel
     _load_received = resumable._load_received
-    _missing_indexes = staticmethod(resumable._missing_indexes)
     _path_is_direct_receive_file = manager._path_is_direct_receive_file
     _pipeline_fallback = pipeline_manager._pipeline_fallback
     _prepare_source = manager._prepare_source

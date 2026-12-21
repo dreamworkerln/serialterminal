@@ -150,6 +150,29 @@ def test_forty_sequential_root_settlements_leave_no_orphan_frames(tmp_path, stat
         manager.close()
 
 
+@pytest.mark.parametrize("chunk_count", [0, 3])
+def test_complete_end_does_not_scan_received_indexes(tmp_path, monkeypatch, chunk_count):
+    transport = CaptureTransport()
+    manager = FileTransferManager(transport, receive_dir=tmp_path)
+    try:
+        meta, chunks, end = fixture(manager, count=chunk_count)
+        for index, chunk in enumerate(chunks):
+            manager._handle_data(DataMessage(meta.transfer_id, index, chunk))
+        incoming = manager._incoming_for(meta.transfer_id)
+        assert len(incoming.received) == chunk_count
+
+        def unexpected_lookup(_received, index):
+            pytest.fail(f"END полного файла проверяет индекс {index}")
+
+        monkeypatch.setattr(type(incoming.received), "__contains__", unexpected_lookup)
+        manager._handle_end(end)
+
+        assert manager._records[meta.transfer_id].state == "completed"
+        assert (tmp_path / meta.filename).read_bytes() == b"".join(chunks)
+    finally:
+        manager.close()
+
+
 def test_forty_real_rx_publications_retire_frames_and_replay_completed_end(tmp_path):
     transport = CaptureTransport()
     manager = FileTransferManager(transport, receive_dir=tmp_path)

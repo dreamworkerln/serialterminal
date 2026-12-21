@@ -758,16 +758,11 @@ def _handle_end(self, message: EndMessage) -> None:
         core.FileTransferManager._handle_end(self, message)
         return
 
-    if message.chunk_count != incoming.record.chunks_total:
-        core.FileTransferManager._handle_end(self, message)
-        return
-    if self._missing_indexes(incoming):
-        core.FileTransferManager._handle_end(self, message)
-        if self._incoming_for(message.transfer_id) is not None:
-            self._checkpoint_incoming(incoming, force=True)
-        return
-
+    chunks_total = incoming.record.chunks_total
+    has_missing = message.chunk_count == chunks_total and len(incoming.received) < chunks_total
     core.FileTransferManager._handle_end(self, message)
+    if has_missing and self._incoming_for(message.transfer_id) is not None:
+        self._checkpoint_incoming(incoming, force=True)
 
 def _publish_verified(self, incoming, end: EndMessage, final_temp: Path) -> Path:
     with final_temp.open("rb") as handle:
@@ -802,13 +797,6 @@ def _cleanup_published(self, incoming) -> None:
         self._resume_store.delete_incoming(incoming.meta.transfer_id, delete_part=True)
     except OSError as exc:
         incoming.record.event("publication_cleanup_failed", error=str(exc))
-
-def _missing_indexes(incoming) -> list[int]:
-    return [
-        index
-        for index in range(incoming.record.chunks_total)
-        if index not in incoming.received
-    ]
 
 def _replay_completed_end(self, message: EndMessage) -> bool:
     value = self._resume_store.load_completed(message.transfer_id)
