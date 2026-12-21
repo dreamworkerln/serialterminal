@@ -38,7 +38,7 @@ class BlockingSerial:
         self.started = threading.Event()
         self.release = threading.Event()
         self.closed = threading.Event()
-        self.flushed = threading.Event()
+        self.drained = threading.Event()
 
     def read(self, size):
         self.started.set()
@@ -52,9 +52,11 @@ class BlockingSerial:
         assert not self.closed.is_set()
         return len(data)
 
-    def flush(self):
+    @property
+    def out_waiting(self):
         assert not self.closed.is_set()
-        self.flushed.set()
+        self.drained.set()
+        return 0
 
     def close(self):
         self.is_open = False
@@ -80,8 +82,10 @@ class FullDuplexSerial:
         self.write_finished.set()
         return len(data)
 
-    def flush(self):
+    @property
+    def out_waiting(self):
         assert not self.closed.is_set()
+        return 0
 
     def close(self):
         self.is_open = False
@@ -277,7 +281,7 @@ def test_disconnect_waits_for_active_serial_read():
     assert not transport.is_connected
 
 
-def test_disconnect_waits_for_active_serial_write_and_flush():
+def test_disconnect_waits_for_active_serial_write_and_drain():
     transport = SerialTransport(device="/dev/fake")
     fake = BlockingSerial()
     _install_fake_serial(transport, fake)
@@ -294,7 +298,7 @@ def test_disconnect_waits_for_active_serial_write_and_flush():
     writer.join(timeout=1.0)
     disconnector.join(timeout=1.0)
 
-    assert fake.flushed.is_set()
+    assert fake.drained.is_set()
     assert disconnect_done.is_set()
     assert fake.closed.is_set()
     assert not transport.is_connected
@@ -475,21 +479,23 @@ def test_serial_connect_reports_exclusive_port_busy(monkeypatch):
 class WriteOutcomeSerial:
     is_open = True
 
-    def __init__(self, result, *, write_error=None, flush_error=None):
+    def __init__(self, result, *, write_error=None, drain_error=None):
         self.result = result
         self.write_error = write_error
-        self.flush_error = flush_error
-        self.flush_calls = 0
+        self.drain_error = drain_error
+        self.drain_checks = 0
 
     def write(self, data):
         if self.write_error is not None:
             raise self.write_error
         return self.result
 
-    def flush(self):
-        self.flush_calls += 1
-        if self.flush_error is not None:
-            raise self.flush_error
+    @property
+    def out_waiting(self):
+        self.drain_checks += 1
+        if self.drain_error is not None:
+            raise self.drain_error
+        return 0
 
 
 @pytest.mark.parametrize("result", [1, 3, None, True, False])
@@ -500,7 +506,7 @@ def test_serial_short_or_invalid_write_is_unknown(result):
     _install_fake_serial(transport, backend)
     with pytest.raises(TransportWriteOutcomeUnknown):
         transport.write(b"ab")
-    assert backend.flush_calls == 0
+    assert backend.drain_checks == 0
     assert transport._active_writes == 0
 
 
@@ -515,14 +521,14 @@ def test_serial_backend_write_exception_is_unknown(error):
     assert transport._active_writes == 0
 
 
-def test_serial_flush_error_after_complete_write_is_unknown():
+def test_serial_drain_error_after_complete_write_is_unknown():
     from serialterminal.transports.base import TransportWriteOutcomeUnknown
     transport = SerialTransport(device="/dev/fake")
-    backend = WriteOutcomeSerial(2, flush_error=termios.error(5, "flush"))
+    backend = WriteOutcomeSerial(2, drain_error=termios.error(5, "flush"))
     _install_fake_serial(transport, backend)
     with pytest.raises(TransportWriteOutcomeUnknown):
         transport.write(b"ab")
-    assert backend.flush_calls == 1
+    assert backend.drain_checks == 1
 
 
 def test_serial_zero_write_is_definitely_not_written():
@@ -533,4 +539,41 @@ def test_serial_zero_write_is_definitely_not_written():
     with pytest.raises(TransportError) as caught:
         transport.write(b"ab")
     assert not isinstance(caught.value, TransportWriteOutcomeUnknown)
-    assert backend.flush_calls == 0
+    assert backend.drain_checks == 0
+
+
+
+def test_serial_pending_output_is_interrupted_by_disconnect():
+    from serialterminal.transports.base import TransportWriteOutcomeUnknown
+
+    class PendingOutput(WriteOutcomeSerial):
+        started = threading.Event()
+        closed = threading.Event()
+
+        @property
+        def out_waiting(self):
+            self.started.set()
+            return 2
+
+        def close(self):
+            self.closed.set()
+
+    transport = SerialTransport(device="/dev/fake")
+    backend = PendingOutput(2)
+    _install_fake_serial(transport, backend)
+    outcomes = []
+
+    def write():
+        try:
+            transport.write(b"ab")
+        except TransportWriteOutcomeUnknown as exc:
+            outcomes.append(str(exc))
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    assert backend.started.wait(1.0)
+    transport.disconnect()
+    writer.join(1.0)
+
+    assert outcomes == ["serial closed with pending output"]
+    assert backend.closed.is_set()

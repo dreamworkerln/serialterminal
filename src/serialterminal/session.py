@@ -149,6 +149,7 @@ class ManagedSession:
         self.connected_event = threading.Event()
         self.connection_paused = threading.Event()
         self.transport_lock = threading.Lock()
+        self._connection_lock = threading.Lock()
         self.outgoing: queue.Queue[QueuedTx] = queue.Queue()
 
         self._event_limit = event_limit
@@ -583,6 +584,12 @@ class ManagedSession:
         """Frontend hook called before retrying the same TX item after reconnect."""
 
     def _connect(self) -> bool:
+        with self._connection_lock:
+            if self.connected_event.is_set():
+                return True
+            return self._connect_locked()
+
+    def _connect_locked(self) -> bool:
         if self.connection_paused.is_set() or self.stop_event.is_set():
             return False
 
@@ -644,20 +651,52 @@ class ManagedSession:
         self.on_connected(transport)
         return True
 
-    def _disconnect(self, error: str | None = None) -> None:
-        transport = self._current_transport()
-        description = transport.description
-        self.connected_event.clear()
-        transport.disconnect()
-        self._reset_event_decoders()
-        self._record_event(
-            "state",
-            state="disconnected",
-            error=error,
-            device_key=transport.device_key,
-            description=description,
-        )
-        self.on_disconnected(description, error)
+    def _disconnect(self, error: str | None = None, *, generation: int | None = None) -> None:
+        with self._connection_lock:
+            if not self.connected_event.is_set() or (
+                generation is not None and generation != self.connection_generation()
+            ):
+                return
+            transport = self._current_transport()
+            description = transport.description
+            self.connected_event.clear()
+            transport.disconnect()
+            self._reset_event_decoders()
+            self._record_event(
+                "state",
+                state="disconnected",
+                error=error,
+                device_key=transport.device_key,
+                description=description,
+            )
+            self.on_disconnected(description, error)
+
+    def _io_connection(self) -> tuple[Transport, int] | None:
+        with self._connection_lock:
+            if not self.connected_event.is_set():
+                return None
+            return self._current_transport(), self.connection_generation()
+
+    def _receive_chunk(self, transport: Transport, generation: int, chunk: ReceivedChunk) -> None:
+        with self._connection_lock:
+            if not self.connected_event.is_set() or generation != self.connection_generation():
+                return
+            self._record_timing(
+                "transport_read_chunk",
+                stream=chunk.stream,
+                bytes=len(chunk.data),
+                device_key=transport.device_key,
+            )
+            text = self._decode_event_text(chunk.stream, chunk.data)
+            self._record_event(
+                "rx",
+                stream=chunk.stream,
+                data=chunk.data,
+                text=text,
+                device_key=transport.device_key,
+                description=transport.description,
+            )
+            self.on_received(chunk)
 
     def rx_loop(self) -> None:
         waiting_printed = False
@@ -684,31 +723,18 @@ class ManagedSession:
                     time.sleep(self.reconnect_delay)
                     continue
 
-            transport = self._current_transport()
+            connection = self._io_connection()
+            if connection is None:
+                continue
+            transport, generation = connection
             try:
                 chunk = transport.read_chunk(512)
-                if not chunk.data:
-                    continue
-                self._record_timing(
-                    "transport_read_chunk",
-                    stream=chunk.stream,
-                    bytes=len(chunk.data),
-                    device_key=transport.device_key,
-                )
-                text = self._decode_event_text(chunk.stream, chunk.data)
-                self._record_event(
-                    "rx",
-                    stream=chunk.stream,
-                    data=chunk.data,
-                    text=text,
-                    device_key=transport.device_key,
-                    description=transport.description,
-                )
-                self.on_received(chunk)
+                if chunk.data:
+                    self._receive_chunk(transport, generation, chunk)
             except (TransportError, OSError) as exc:
                 if self.stop_event.is_set():
                     break
-                self._disconnect(str(exc))
+                self._disconnect(str(exc), generation=generation)
                 time.sleep(0.3)
 
     def tx_loop(self) -> None:
@@ -727,8 +753,11 @@ class ManagedSession:
                     if not self.connected_event.wait(timeout=0.1):
                         continue
 
+                    connection = self._io_connection()
+                    if connection is None:
+                        continue
+                    transport, generation = connection
                     try:
-                        transport = self._current_transport()
                         self._record_timing(
                             "transport_write_start",
                             tx_id=item.tx_id,
@@ -790,7 +819,7 @@ class ManagedSession:
                             device_key=transport.device_key,
                             description=transport.description,
                         )
-                        self._disconnect(str(exc))
+                        self._disconnect(str(exc), generation=generation)
                         break
                     except TransportError as exc:
                         with self._tx_condition:
@@ -801,7 +830,7 @@ class ManagedSession:
                             bytes=len(item.data),
                             error=str(exc),
                         )
-                        self._disconnect(str(exc))
+                        self._disconnect(str(exc), generation=generation)
                         self._record_event(
                             "error",
                             error=str(exc),

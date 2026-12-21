@@ -52,12 +52,15 @@ class _DurableResumeStateStore(ResumeStateStore):
 """Public resumable FT1 manager with compatibility and identity guards."""
 
 def initialize(self, *args: Any, **kwargs: Any) -> None:
+    from .ota_coordination import OtaFileCoordinator
+
     self._resume_candidates: dict[int, dict[str, Any]] = {}
     kwargs.setdefault(
         "resume_handshake_timeout_s", _PUBLIC_RESUME_HANDSHAKE_TIMEOUT_S
     )
     kwargs["_defer_start"] = True
     resumable.initialize(self, *args, **kwargs)
+    self._ota_coordination = OtaFileCoordinator.for_peer(self.peer_key)
     self._resume_store = _DurableResumeStateStore(
         self.receive_dir / ".serialterminal-state",
         max_received_ranges=self.max_received_ranges, max_manifest_bytes=self.max_manifest_bytes, peer_key=self.peer_key,

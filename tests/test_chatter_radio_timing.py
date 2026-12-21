@@ -26,6 +26,12 @@ def test_budget_follows_phy_retry_and_header_settings():
     assert RadioTiming(9,125000,coding_rate=8,preamble=12).toa_s(255) > RadioTiming(9,125000).toa_s(255)
 
 
+def test_ack_response_margin_matches_firmware():
+    assert RadioTiming(7, 500000).ack_response_margin_s(12) == 0.004
+    assert RadioTiming(7, 500000).ack_response_margin_s(255) == 0.012
+    assert RadioTiming(10, 250000, ldro=True).ack_response_margin_s(255) == 0.156
+
+
 class TimingNode:
     def __init__(self):
         self.client = None

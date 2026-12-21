@@ -5,6 +5,7 @@ import errno
 import glob
 import os
 import threading
+import time
 
 import serial
 from serial import SerialException
@@ -12,6 +13,12 @@ from serial.tools import list_ports
 
 from ..settings import DEFAULTS
 from .base import Transport, TransportError, TransportWriteOutcomeUnknown
+
+# Таймауты чтения и записи ограничивают ожидание активного I/O при закрытии.
+SERIAL_READ_TIMEOUT_S = 0.20
+SERIAL_WRITE_TIMEOUT_S = 1.0
+# Опустошение очереди TX использует тот же лимит, что и передача байтов драйверу.
+SERIAL_DRAIN_POLL_S = 0.01
 
 
 @dataclass(frozen=True)
@@ -336,8 +343,8 @@ class SerialTransport(Transport):
                 ser.bytesize = serial.EIGHTBITS
                 ser.parity = serial.PARITY_NONE
                 ser.stopbits = serial.STOPBITS_ONE
-                ser.timeout = 0.20
-                ser.write_timeout = 1.0
+                ser.timeout = SERIAL_READ_TIMEOUT_S
+                ser.write_timeout = SERIAL_WRITE_TIMEOUT_S
                 ser.rtscts = False
                 ser.dsrdtr = False
                 ser.xonxoff = False
@@ -475,9 +482,25 @@ class SerialTransport(Transport):
                     raise TransportWriteOutcomeUnknown(
                         f"serial short/invalid write: {written!r} of {len(data)} bytes"
                     )
-                try:
-                    ser.flush()
-                except Exception as exc:
-                    raise TransportWriteOutcomeUnknown(str(exc)) from exc
+                self._wait_for_output(ser)
             finally:
                 self._end_io(is_read=False)
+
+
+    def _wait_for_output(self, ser: serial.Serial) -> None:
+        # POSIX tcdrain (pyserial flush) может ждать дольше write_timeout.
+        deadline = time.monotonic() + SERIAL_WRITE_TIMEOUT_S
+        while True:
+            try:
+                pending = ser.out_waiting
+            except Exception as exc:
+                raise TransportWriteOutcomeUnknown(str(exc)) from exc
+            if pending == 0:
+                return
+            with self._state_changed:
+                if self._serial is not ser:
+                    raise TransportWriteOutcomeUnknown("serial closed with pending output")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TransportWriteOutcomeUnknown("serial output drain timed out")
+                self._state_changed.wait(timeout=min(remaining, SERIAL_DRAIN_POLL_S))

@@ -583,3 +583,44 @@ def test_broken_notifier_is_visible_and_does_not_break_tx():
         assert transport.writes == [b"once\n"]
     finally:
         session.stop()
+
+
+def test_reconnect_publication_waits_for_previous_disconnect():
+    class BlockingDisconnect(FakeTransport):
+        disconnect_entered = threading.Event()
+        disconnect_release = threading.Event()
+
+        def disconnect(self):
+            super().disconnect()
+            self.disconnect_entered.set()
+            assert self.disconnect_release.wait(2.0)
+
+    link = BlockingDisconnect()
+    session = ManagedSession(link)
+    assert session._connect()
+    old_generation = session.connection_generation()
+    disconnector = threading.Thread(target=session._disconnect)
+    reconnected = threading.Event()
+
+    def reconnect():
+        assert session._connect()
+        reconnected.set()
+
+    connector = threading.Thread(target=reconnect)
+    disconnector.start()
+    try:
+        assert link.disconnect_entered.wait(1.0)
+        connector.start()
+        assert not reconnected.wait(0.05)
+    finally:
+        link.disconnect_release.set()
+        disconnector.join(1.0)
+        if connector.ident is not None:
+            connector.join(1.0)
+
+    assert reconnected.is_set()
+    session._disconnect("late I/O error", generation=old_generation)
+    assert session.connected_event.is_set() and link.is_connected
+    assert [event.state for event in session.events_after(0)] == [
+        "connected", "disconnected", "connected",
+    ]

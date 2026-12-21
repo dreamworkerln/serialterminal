@@ -545,6 +545,7 @@ class FileTransferManager:
         )
         self.claim_transfer = claim_transfer
         self.release_transfer = release_transfer
+        self._ota_coordination = None
         self.id_factory = id_factory or (lambda: secrets.randbits(64))
         self.event_retention = event_retention
         self.max_retained_terminal = max_retained_terminal
@@ -654,14 +655,29 @@ class FileTransferManager:
         )
 
     def _claim(self, transfer_id: int, direction: str) -> None:
+        ota = self._ota_coordination
+        if ota is not None:
+            try:
+                ota.claim(transfer_id)
+            except BlockingIOError as exc:
+                raise FileTransferError("file_transfer_busy", "BLE reserved for Chatter OTA") from exc
+            except OSError as exc:
+                raise FileTransferError("local_controller_unavailable", str(exc)) from exc
         callback = self.claim_transfer
-        if callback is not None:
-            callback(transfer_id, direction)
+        try:
+            if callback is not None:
+                callback(transfer_id, direction)
+        except BaseException:
+            if ota is not None:
+                ota.release(transfer_id)
+            raise
 
     def _release(self, transfer_id: int, direction: str) -> None:
         callback = self.release_transfer
         if callback is not None:
             callback(transfer_id, direction)
+        if self._ota_coordination is not None:
+            self._ota_coordination.release(transfer_id)
 
     def _restart_record(self, record: _TransferRecord, state: str) -> None:
         # История и cursor сохраняются, terminal outcome относится к попытке.
@@ -1306,7 +1322,15 @@ class FileTransferManager:
         self._enqueue_rx(message)
 
     def _rx_loop(self) -> None:
+        next_ota_check = 0.0
         while not self._stopping.is_set():
+            if self._ota_coordination is not None and time.monotonic() >= next_ota_check:
+                next_ota_check = time.monotonic() + 0.1
+                if self._ota_coordination.forced():
+                    with self._lock:
+                        record = self._records.get(self._active_id)
+                    if record is not None and not record.cancel_event.is_set():
+                        self.cancel_active()
             if self._rx_overflow.is_set():
                 self._rx_overflow.clear()
                 with self._lock:

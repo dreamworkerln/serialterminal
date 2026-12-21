@@ -199,11 +199,11 @@ class ChatterBinaryUserAdapter:
     def _controller_ready_budget_s(self) -> float:
         if self._radio_timing is None or self._controller_ready_explicit:
             return self._controller_ready_timeout_s
-        from .radio_timing import RadioTiming, TX_TIMEOUT_TOA_FACTOR, ACK_RESPONSE_GUARD_S
+        from .radio_timing import RadioTiming, TX_TIMEOUT_TOA_FACTOR
         # Boot self-test перед READY передаёт один byte. После reset используем
         # последний readback; до первого чтения — самый медленный legal PHY.
         phy = self._radio_timing.last_snapshot or RadioTiming(12, 7800, coding_rate=8)
-        return self._controller_ready_timeout_s + TX_TIMEOUT_TOA_FACTOR * phy.toa_s(1) + ACK_RESPONSE_GUARD_S
+        return self._controller_ready_timeout_s + TX_TIMEOUT_TOA_FACTOR * phy.toa_s(1)
 
     def timing_budget_s(self, purpose: str, *, payload_bytes: int = BINARY_USER_MAX_BYTES) -> float:
         if self._radio_timing is None:

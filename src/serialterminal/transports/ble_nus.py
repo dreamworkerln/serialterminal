@@ -7,6 +7,7 @@ import json
 import queue
 import sys
 import threading
+import time
 from typing import Any
 
 from ..application_log import report_event, report_exception
@@ -149,8 +150,8 @@ class BleNusTransport(Transport):
         self._write_size_generation: int | None = None
         self._write_size_bytes: int | None = None
 
-        self._rx_queue: queue.Queue[ReceivedChunk] = queue.Queue()
-        self._rx_pending: ReceivedChunk | None = None
+        self._rx_queue: queue.Queue[tuple[int, ReceivedChunk]] = queue.Queue()
+        self._rx_pending: tuple[int, ReceivedChunk] | None = None
 
         self._loop_ready = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -262,7 +263,7 @@ class BleNusTransport(Transport):
             stream=stream,
             bytes=len(payload),
         )
-        self._rx_queue.put(ReceivedChunk(stream, payload))
+        self._rx_queue.put((generation, ReceivedChunk(stream, payload)))
 
     def _notify_callback(self, generation: int, stream: str):
         return (
@@ -880,26 +881,34 @@ class BleNusTransport(Transport):
             self._loop_thread.join(timeout=1.0)
 
     def read_chunk(self, size: int = 512) -> ReceivedChunk:
-        if self._rx_pending is not None:
-            chunk = self._rx_pending
-            self._rx_pending = None
-        else:
-            try:
-                chunk = self._rx_queue.get(timeout=self.read_timeout)
-            except queue.Empty:
-                if not self._connected.is_set():
-                    raise TransportError(f"{self.target_name} is disconnected")
-                return ReceivedChunk(self._default_stream, b"")
+        deadline = time.monotonic() + self.read_timeout
+        while True:
+            if self._rx_pending is not None:
+                item = self._rx_pending
+                self._rx_pending = None
+            else:
+                try:
+                    item = self._rx_queue.get(timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Empty:
+                    break
 
-        if len(chunk.data) <= size:
-            return chunk
+            generation, chunk = item
+            with self._state_lock:
+                if generation == self._active_generation and self._connected.is_set():
+                    if len(chunk.data) <= size:
+                        return chunk
+                    # Непрочитанный хвост остаётся впереди более поздних
+                    # уведомлений того же поколения, сохраняя порядок байтов.
+                    self._rx_pending = (
+                        generation, ReceivedChunk(chunk.stream, chunk.data[size:])
+                    )
+                    return ReceivedChunk(chunk.stream, chunk.data[:size])
+            if time.monotonic() >= deadline:
+                break
 
-        # Непрочитанный tail той же notification остаётся впереди более поздних
-        # notifications, чтобы small reads не меняли исходный byte/stream order.
-        head = chunk.data[:size]
-        tail = chunk.data[size:]
-        self._rx_pending = ReceivedChunk(chunk.stream, tail)
-        return ReceivedChunk(chunk.stream, head)
+        if not self._connected.is_set():
+            raise TransportError(f"{self.target_name} is disconnected")
+        return ReceivedChunk(self._default_stream, b"")
 
     def read(self, size: int = 512) -> bytes:
         return self.read_chunk(size).data
@@ -995,12 +1004,11 @@ class BleNusTransport(Transport):
                 completed_chunks=completed_chunks,
                 failed_chunk_index=completed_chunks,
             )
-            if completed_chunks:
-                raise TransportWriteOutcomeUnknown(
-                    "BLE fragmented write failed after "
-                    f"{completed_chunks}/{chunk_count} chunks; outcome unknown"
-                ) from exc
-            raise
+            # Backend может принять байты первой записи до исключения.
+            raise TransportWriteOutcomeUnknown(
+                "BLE write failed after "
+                f"{completed_chunks}/{chunk_count} chunks; outcome unknown"
+            ) from exc
 
         self._record_timing(
             "ble_gatt_write_done",

@@ -48,13 +48,16 @@ Status: OPEN / P2; REVIEW_004/F008 = Chatter REVIEW_006/F008.
 Implementation/acceptance OPEN; validation gates перечислены в задаче.
 
 SPP F004 дополняет OPEN TODO_013. Windows FT1 F006 дополняет TODO_049;
-DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_068`.
+DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_071`.
 
 ## DS-FHSS
 
 Задача экспериментальной ветки. Выполняется параллельно с изменениями Chatter; приоритеты основных веток ведутся отдельно.
 
 - [TODO_067 — SerialTerminal — доступность управления при потере связи](todos/TODO_067_FHSS_LINK_LOSS_TUI_CONTROL.md) — OPEN.
+- [TODO_068 — Граница поколения соединения SerialTerminal](todos/TODO_068_TRANSPORT_CONNECTION_GENERATION.md) — CLOSED, CI, BLE reconnect и USB unplug PASS.
+- [TODO_069 — Результат первого BLE GATT write](todos/TODO_069_BLE_GATT_WRITE_OUTCOME.md) — CLOSED, первый GATT exception и полный CI.
+- [TODO_070 — Ограничение ожидания USB TX при закрытии](todos/TODO_070_USB_WRITE_DRAIN_SHUTDOWN.md) — CLOSED, CI и USB unplug под записью PASS.
 
 
 ## Active

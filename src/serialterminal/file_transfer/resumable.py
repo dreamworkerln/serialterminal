@@ -1149,4 +1149,6 @@ def close(self) -> None:
         finally:
             if (not self._rx_thread.is_alive() and not self._outbox.worker.is_alive()
                     and not any(record._thread is not None and record._thread.is_alive() for record in self._records.values())):
+                if self._ota_coordination is not None:
+                    self._ota_coordination.close()
                 self._resume_store.release_all()

@@ -232,12 +232,13 @@ def test_ble_transport_uses_backend_reported_twenty_byte_write_limit(monkeypatch
         transport.close()
 
 
-def test_ble_transport_partial_fragment_failure_is_unknown(monkeypatch):
+@pytest.mark.parametrize("fail_write_call", [1, 2])
+def test_ble_transport_fragment_failure_is_unknown(monkeypatch, fail_write_call):
     FakeDevice, FakeScanner, FakeClient = _install_fake_ble(monkeypatch)
     selected = FakeDevice("Controller", "AA:01")
     FakeScanner.devices = [selected]
     FakeClient.max_write_without_response_size = 20
-    FakeClient.fail_write_call = 2
+    FakeClient.fail_write_call = fail_write_call
 
     transport = ble_nus.BleNusTransport(
         BleDeviceIdentity(selected.name, selected.address),
@@ -248,13 +249,13 @@ def test_ble_transport_partial_fragment_failure_is_unknown(monkeypatch):
         assert transport.connect()
         with pytest.raises(
             TransportWriteOutcomeUnknown,
-            match=r"after 1/2 chunks; outcome unknown",
+            match=rf"after {fail_write_call - 1}/2 chunks; outcome unknown",
         ):
             transport.write(b"x" * 21)
 
         assert FakeClient.last.writes == [
             (NUS_RX_UUID, b"x" * 20, False),
-        ]
+        ][:fail_write_call - 1]
         assert not transport.is_connected
     finally:
         transport.close()

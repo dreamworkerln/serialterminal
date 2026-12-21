@@ -10,12 +10,15 @@ from ...file_transfer.transport import BinaryUserCancelled, BinaryUserError
 from .controller_lifecycle import parse_controller_lifecycle_line
 
 
-# Размеры ProtocolFrame, retry policy и UART guard соответствуют Chatter.
+# Размеры ProtocolFrame, retry policy и запас на ACK соответствуют Chatter.
 FRAME_HEADER_BYTES = 12
 ACK_FRAME_BYTES = 14
 MAX_FRAME_BYTES = 255
 MAX_ATTEMPTS = 5
-ACK_RESPONSE_GUARD_S = math.ceil(640 * 2 * 10 * 1000 / 115200) / 1000 + 0.004
+# Доля суммарного ToA DATA и ACK. Нижняя граница покрывает опрос RX и main loop
+# обеих нод по конфигурации прошивки.
+RESPONSE_MARGIN_PERCENT = 10
+MIN_RESPONSE_SERVICE_US = 2 * (1_000 + 1_000)
 TX_TIMEOUT_TOA_FACTOR = 1.5
 MAX_BACKOFF_SHIFT = 2
 LOCAL_COMMAND_TIMEOUT_S = 5.0
@@ -38,33 +41,47 @@ class RadioTiming:
                 and 1 <= self.attempts <= MAX_ATTEMPTS):
             raise ValueError("invalid Chatter PHY/retry configuration")
 
-    def toa_s(self, frame_bytes: int) -> float:
+    def _toa_us(self, frame_bytes: int) -> int:
         if not 0 <= frame_bytes <= MAX_FRAME_BYTES:
             raise ValueError("radio frame outside SX127x capacity")
         symbol_s = (1 << self.sf) / self.bandwidth_hz
         de = self.ldro if self.ldro is not None else symbol_s >= 0.016
         numerator = 8 * frame_bytes - 4 * self.sf + 28 + 16 * self.crc - 20 * self.implicit_header
         payload_symbols = 8 + max(math.ceil(numerator / (4 * (self.sf - 2 * de))) * self.coding_rate, 0)
+        quarter_symbols = 4 * (self.preamble + payload_symbols) + 17
+        numerator_us = (quarter_symbols << self.sf) * 1_000_000
+        denominator = 4 * self.bandwidth_hz
+        return (numerator_us + denominator - 1) // denominator
+
+    def toa_s(self, frame_bytes: int) -> float:
         # RadioLib SX127x getTimeOnAir округляет вверх до целой миллисекунды.
-        return math.ceil((self.preamble + 4.25 + payload_symbols) * symbol_s * 1000) / 1000
+        return ((self._toa_us(frame_bytes) + 999) // 1_000) / 1_000
+
+    def ack_response_margin_s(self, data_frame_bytes: int) -> float:
+        airtime_us = self._toa_us(data_frame_bytes) + self._toa_us(ACK_FRAME_BYTES)
+        scaled_us = (airtime_us * RESPONSE_MARGIN_PERCENT + 99) // 100
+        return ((max(scaled_us, MIN_RESPONSE_SERVICE_US) + 999) // 1_000) / 1_000
 
     def transaction_s(self, payload_bytes: int = MAX_FRAME_BYTES - FRAME_HEADER_BYTES) -> float:
-        user = self.toa_s(FRAME_HEADER_BYTES + payload_bytes)
+        frame_bytes = FRAME_HEADER_BYTES + payload_bytes
+        user = self.toa_s(frame_bytes)
         ack = self.toa_s(ACK_FRAME_BYTES)
+        response_margin = self.ack_response_margin_s(frame_bytes)
         backoff = sum(math.ceil(user * 1000 * 0.5 * (1 << min(n, MAX_BACKOFF_SHIFT))) / 1000
                       + math.ceil(user * 1000 * (1 << min(n, MAX_BACKOFF_SHIFT))) / 1000
                       for n in range(self.attempts - 1))
         # Это deadline, а не pacing. Учитываем TxDone watchdog, ACK и максимум
         # jitter каждой попытки; посторонний непрерывный RF traffic этим не ограничен.
-        return (self.attempts * (TX_TIMEOUT_TOA_FACTOR * user + ack + ACK_RESPONSE_GUARD_S)
-                + backoff + 2 * (1 << self.sf) / self.bandwidth_hz + ACK_RESPONSE_GUARD_S)
+        return (self.attempts * (TX_TIMEOUT_TOA_FACTOR * user + ack + response_margin)
+                + backoff + 2 * (1 << self.sf) / self.bandwidth_hz + response_margin)
 
     def budget_s(self, purpose: str, payload_bytes: int = 243) -> float:
         if purpose == "cancel":
             # CANCEL не запускает следующие attempts, но уже начатый RF packet
             # может завершаться до TxDone watchdog и освобождения ACK/RX boundary.
-            return (TX_TIMEOUT_TOA_FACTOR * self.toa_s(FRAME_HEADER_BYTES + payload_bytes)
-                    + self.toa_s(ACK_FRAME_BYTES) + ACK_RESPONSE_GUARD_S
+            frame_bytes = FRAME_HEADER_BYTES + payload_bytes
+            return (TX_TIMEOUT_TOA_FACTOR * self.toa_s(frame_bytes)
+                    + self.toa_s(ACK_FRAME_BYTES) + self.ack_response_margin_s(frame_bytes)
                     + 2 * (1 << self.sf) / self.bandwidth_hz + LOCAL_COMMAND_TIMEOUT_S)
         transaction = self.transaction_s(payload_bytes)
         slots = {"binary": 2, "drain": 2, "control": 4, "resume": 4}.get(purpose)
