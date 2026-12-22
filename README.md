@@ -297,10 +297,13 @@ FT1 is independent of the local CHAT/LOG/BOTH view and of delivery diagnostics; 
 settlement (protected LINK_OK or explicit legacy first-TxDone presentation), while
 remote completion remains MISSING/RESULT based. DATA chunks
 with an incorrect length are discarded without losing the partial file; END/MISSING
-selectively repairs the missing indexes before final SHA-256 verification. Same-process
-temporary local reconnects can repair missing FT1 chunks
-selectively through one compact MISSING range message. Persistent resume after
-SerialTerminal process restart uses retained manifests and sender journals; see
+selectively repairs the missing indexes before final SHA-256 verification.
+The default MRF2 mode sends the missing ranges as an internal FT1 file.
+For the experimental multipart mode, set `SERIALTERMINAL_FT1_REPAIR_MODE=multipart`
+on both SerialTerminal processes. It sends numbered `MISSING_PART` messages and
+starts retransmission after the complete request has been assembled.
+Persistent resume after SerialTerminal process restart uses retained manifests
+and sender journals. See
 [FT1_RESUME.md](FT1_RESUME.md) for the current contract. Protocol/integrity failures
 retain a suspended or quarantined partial, while explicit cancellation removes it.
 Negative RESULT stops new DATA submissions. RESULT OK follows verified durable

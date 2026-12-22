@@ -105,7 +105,7 @@ BinaryUserTransport
 Node A / Chatter firmware
         |
         | reliable BINARY USER
-        | USER ACK / retry / dedup
+        | RF delivery / retry / dedup
         v
       LoRa
         |
@@ -125,15 +125,15 @@ There are therefore **two separate reliability layers**:
 
 ```text
 Layer 1: firmware reliable USER
-    one BINARY USER
-    -> RF ACK
-    -> bounded firmware retry if that USER was not ACKed
+    opaque BINARY USER frames
+    -> RF delivery and bounded retry
+    -> on Chatter RF v5: DATA batch, SACK_REQ and SACK on fixed frequency or S-FHSS
 
 Layer 2: FT1 file completeness
     META
     -> DATA chunks
     -> END
-    -> MISSING if host-visible chunks are absent
+    -> repair request (MRF2 or MISSING_PART) if host-visible chunks are absent
     -> selective DATA resend
     -> END again
     -> RESULT
@@ -153,7 +153,7 @@ The Chatter firmware owns only:
 opaque BINARY USER bytes
 12-byte Chatter RF header
 RF transmit/receive
-USER ACK matching
+RF delivery matching (SACK batch bitmap on RF v5)
 bounded USER retry/backoff
 receiver USER deduplication
 /bin base64 decode on the local terminal boundary
@@ -379,10 +379,15 @@ The ACK does not know or carry an FT1 `chunk_index`.
 
 ## 6. Firmware reliable USER retry
 
-The firmware implements bounded stop-and-wait reliability for every USER, including
-BINARY USER.
+RF v5 uses SACK on fixed frequency and in confirmed S-FHSS sessions. The
+firmware sends an opaque USER batch, requests its bitmap, retries the request
+if the response is lost, and selectively resends unconfirmed USER frames.
+Firmware outcomes do not establish FT1 file completeness. The Chatter host
+profile accounts for SACK retries and the reported hop duration in its deadlines.
 
-Current firmware bounds:
+The following stop-and-wait timings describe the legacy firmware:
+
+Legacy firmware bounds:
 
 ```text
 one active PendingReliableUser
@@ -444,7 +449,7 @@ There is no file-specific retry timer in firmware.
 
 ## 7. What happens when an RF packet is lost
 
-Consider one FT1 DATA message embedded in one BINARY USER.
+The examples below use legacy DATA/ACK. Consider one FT1 DATA message embedded in one BINARY USER.
 
 ### Case A: the LoRa USER itself is not received
 
@@ -775,15 +780,10 @@ For each DATA:
 The final chunk may be shorter than `meta.chunk_size`; all earlier chunks must have
 exactly `meta.chunk_size` bytes.
 
-When END arrives, the receiver computes:
-
-```text
-missing = every index in 0 .. chunk_count-1 that was not received
-```
-
-If `missing` is empty, verification begins.
-
-If `missing` is non-empty, FT1 enters selective repair.
+When END arrives, the receiver checks the tracked count of distinct DATA
+chunks against the total chunk count. A complete transfer proceeds to verification
+without a scan over chunk indexes. If chunks are absent, the receiver derives the
+missing ranges from its received state and enters selective repair.
 
 ---
 
@@ -793,7 +793,7 @@ In the default MRF2 mode, after END the receiving ST computes the complete missi
 set from its chunk bitmap and sends it back as an internal FT1 file, using ordinary
 META/DATA/END/RESULT.
 Firmware sees opaque BINARY USER bytes and has no file or recursion knowledge.
-The old compact MISSING codec is retained for legacy low-level tests.
+The standalone compact MISSING codec remains for legacy tests. The active coordinator rejects that wire request.
 No per-DATA file ACK is introduced.
 
 The uncompressed service-file content is big-endian:
@@ -823,9 +823,10 @@ complete or increment the no-progress counter for a newer cycle.
 ### 15.1 Experimental binary multipart repair
 
 Set `SERIALTERMINAL_FT1_REPAIR_MODE=multipart` on both SerialTerminal
-processes before opening a session. The default `mrf2` remains available
-for comparison until physical validation. This setting applies to the host
-FT1 protocol and uses the existing BINARY transport.
+processes before opening a session. MRF2 remains the default. The mode is a
+host setting. A receiver
+uses it to generate a repair request, and a sender processes `MISSING_PART` only
+in multipart mode. Both sides carry the parts as opaque BINARY USER payloads.
 
 `MISSING_PART` uses the common `transfer_id` for the file being repaired.
 The common header is followed by 20 fixed bytes:
@@ -901,6 +902,9 @@ Drain/ownership ambiguity retains the lease and requires session closure.
 
 ## 17. Firmware retry vs FT1 repair: decision table
 
+The ACK examples refer to legacy DATA/ACK. RF v5/SACK also keeps radio retries on
+the firmware side and FT1 repair on the host side.
+
 | Failure/loss | Who repairs it? | Mechanism |
 | --- | --- | --- |
 | One LoRa USER attempt is not received | Sender firmware | Same reliable USER is retried automatically |
@@ -910,7 +914,7 @@ Drain/ownership ambiguity retains the lease and requires session closure.
 | Sender local USB/BLE write becomes ambiguous/disconnects | Sender ST | Bounded replay of the same idempotent FT1 message |
 | META never reaches receiver host | Sender ST control replay | Re-send identical META + END; receiver reconstructs state and requests missing DATA |
 | END is lost | Sender ST control replay | Re-send identical META + END |
-| MISSING is lost | Sender ST control replay causes reevaluation | Receiver sees repeated END and sends MISSING again |
+| A repair request is lost or incomplete | Sender ST repeats END | Receiver replays the request. Multipart mode reuses the same request ID and parts |
 | RESULT is lost | Sender ST control replay + completed receiver replay | Repeated META/END causes completed receiver to send RESULT again |
 | SerialTerminal process dies | Explicit ROOT resume | Revalidate journals/durable ranges; reuse ROOT ID; rebuild repair context |
 
@@ -1137,14 +1141,13 @@ sender completed
 
 There is no FT1 ACK after every DATA.
 
-The underlying firmware still performs its own USER ACK/retry for each BINARY USER
-message transparently.
+The underlying firmware handles radio delivery and retry transparently. On RF v5 it acknowledges batches through SACK.
 
 ---
 
 ## 24. Transfer with a missing chunk
 
-Example where firmware-level delivery ultimately fails for DATA chunk 7:
+Legacy DATA/ACK example in which firmware-level delivery fails for FT1 DATA chunk 7. The same FT1 hole can occur under RF v5/SACK.
 
 ```text
 Sender ST                         Receiver ST
@@ -1169,7 +1172,7 @@ DATA 9 -------------------------> OK
 
 END ----------------------------> detects chunk 7 absent
 
-MISSING (7,1) <-----------------
+repair request for (7,1) <-----  MRF2 or MISSING_PART
 
 DATA 7 -------------------------> stored as FT1 chunk 7
                                   but through a NEW firmware USER transaction
@@ -1185,7 +1188,7 @@ SerialTerminal did not need DELIVERY telemetry to make this work.
 
 ## 25. Transfer where firmware ACK succeeds but host loses the chunk
 
-This is the important cross-layer failure case.
+This legacy ACK example shows a cross-layer failure that also applies to radio-SACK.
 
 ```text
 Sender ST
@@ -1224,14 +1227,10 @@ This is why a firmware ACK cannot replace FT1 MISSING.
 
 ## 26. Queueing and backpressure
 
-Firmware permits one active reliable USER plus a bounded queue of accepted USERs.
-
-SerialTerminal's current Chatter adapter does not wait for DELIVERY ACK. It waits only
-for the exact local `> [BINARY]` first-TxDone presentation before considering one
-`send_binary()` submission locally settled.
-
-This gives bounded controller-local backpressure while allowing firmware reliability
-to continue independently.
+The protected Chatter `/m1` adapter settles BINARY USER through request-correlated
+`LINK_OK` or a terminal failure. With RF v5 those outcomes use the firmware SACK
+contract. The explicit legacy adapter uses exact local `> [BINARY]` presentation
+after first TxDone as its settlement signal.
 
 Consequences:
 

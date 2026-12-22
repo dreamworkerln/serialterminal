@@ -53,9 +53,12 @@ FT1 application recovery
     file identity, chunks, durable partial state, resume cursor, MISSING, RESULT
 ```
 
-Firmware reliable USER ACK is unchanged. It does not contain a file offset, transfer
-ID, chunk bitmap, or resume cursor. Firmware continues to carry opaque BINARY USER
-payloads. FT1 resume is host-to-host application protocol behavior.
+The firmware transports opaque BINARY USER payloads. RF v5/SACK acknowledges
+radio batch entries on fixed frequency and in confirmed S-FHSS sessions. File
+offsets, transfer IDs, received
+chunks and resume cursors belong to the host-to-host FT1 protocol.
+MRF2 and experimental multipart MISSING both use this same binary transport.
+See [the FT1 repair formats](FILE_TRANSFER.md#15-full-missing-lists-as-internal-ft1-files).
 
 Generic ambiguous writes are also unchanged: arbitrary commands are not blindly
 replayed after disconnect/reset. Replay is allowed only where the owning operation can

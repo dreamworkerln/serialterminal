@@ -203,9 +203,10 @@ filenames, compression, filesystem state or file progress.
 
 An optional `timing_budget_s(purpose)` capability supplies positive finite deadlines
 for control, resume and drain. Generic FT1 consumes these opaque budgets; concrete
-LoRa ToA, frame sizes, ACK/retry policy, config commands and SPI readback remain in
-the Chatter profile. The profile caches verified PHY by controller epoch, transport
-generation and configuration revision. During local boot, existing control/idle
+LoRa ToA, frame sizes, link retry estimates, config commands and SPI readback
+remain in the Chatter profile. The timing estimate includes RF v5/SACK and the
+hop duration reported by a confirmed S-FHSS session. The profile caches verified
+PHY by controller epoch, transport generation and configuration revision. During local boot, existing control/idle
 waits may use the last verified PHY estimate; this does not grant RF admission.
 Config changes clear that estimate. Invalid readback prevents RF submission.
 There is no implicit overall hour deadline and no timing-based DATA pacing.
@@ -251,6 +252,19 @@ transfer_id/chunk_index identities, retains incomplete receiver state, selective
 resends requested DATA ranges, and uses idempotent META/END replay when control outcome
 is missing. Incomplete receiver state is bounded by an FT1-owned inactivity timeout so
 an abandoned META cannot hold session mutation ownership forever.
+
+The FT1 coordinator owns both repair formats. MRF2, the default, transports the
+missing ranges in an internal file. The experimental multipart mode sends numbered
+`MISSING_PART` messages through the existing binary adapter. On RX, the coordinator
+validates and assembles requests against the current END before queuing selective
+DATA resend. Repeating the same END reuses the request ID and parts. Parts retained
+in the running sender can complete that request on replay. The final RESULT still
+depends on whole-file verification and publication. Both hosts select the same mode
+through `SERIALTERMINAL_FT1_REPAIR_MODE`. See [the wire contract](FILE_TRANSFER.md#151-experimental-binary-multipart-repair).
+
+With Chatter RF v5, the firmware handles SACK for opaque USER frames on a fixed
+frequency and in confirmed S-FHSS sessions. Its bitmap indexes radio batch entries. FT1 repair ranges index file
+chunks and are assembled entirely on the host.
 
 `ManagedSession` remains unaware of FT1. Its generic per-TX outcome wait and
 connection-generation hooks let a profile/application detect an ambiguous local
