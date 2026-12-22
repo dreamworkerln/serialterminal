@@ -586,6 +586,7 @@ Message types:
 4  RESULT
 5  MISSING (legacy codec only; rejected by the recursive coordinator)
 6  RESUME
+7  MISSING_PART (experimental multipart repair)
 ```
 
 A sender allocates a non-zero 64-bit `transfer_id` that is unique among retained
@@ -788,11 +789,12 @@ If `missing` is non-empty, FT1 enters selective repair.
 
 ## 15. Full missing lists as internal FT1 files
 
-After END, the receiving ST computes the complete missing set from its chunk bitmap.
-It sends that set back as an internal FT1 file, using ordinary META/DATA/END/RESULT.
+In the default MRF2 mode, after END the receiving ST computes the complete missing
+set from its chunk bitmap and sends it back as an internal FT1 file, using ordinary
+META/DATA/END/RESULT.
 Firmware sees opaque BINARY USER bytes and has no file or recursion knowledge.
-There is no compact MISSING exchange in this coordinator; its codec is retained
-only for legacy low-level tests. No per-DATA file ACK or LoRa SACK is introduced.
+The old compact MISSING codec is retained for legacy low-level tests.
+No per-DATA file ACK is introduced.
 
 The uncompressed service-file content is big-endian:
 
@@ -817,6 +819,38 @@ Retransmission preserves that ID. META carries the direct parent ID and depth.
 The receiving parent's processed-ID map prevents duplicate repair. END after a
 parent repair echoes the verified child's ID in repair_id. An old END cannot
 complete or increment the no-progress counter for a newer cycle.
+
+### 15.1 Experimental binary multipart repair
+
+Set `SERIALTERMINAL_FT1_REPAIR_MODE=multipart` on both SerialTerminal
+processes before opening a session. The default `mrf2` remains available
+for comparison until physical validation. This setting applies to the host
+FT1 protocol and uses the existing BINARY transport.
+
+`MISSING_PART` uses the common `transfer_id` for the file being repaired.
+The common header is followed by 20 fixed bytes:
+
+| Field | Type |
+| --- | --- |
+| `previous_repair_id` | uint64, copied from the triggering END |
+| `request_id` | nonzero uint64, shared by every part of this request |
+| `part_number` | uint16, starting at 1 |
+| `part_count` | uint16, shared by all parts |
+
+The remainder is one or more pairs of unsigned base-128 uint32 varints.
+The first pair holds the first range's absolute start and its count.
+Each subsequent pair holds the gap from the preceding range's exclusive end
+and the next range's count. The first start is absolute in each part so
+parts can be decoded out of order. Ranges must remain canonical across the
+assembled request.
+
+The file sender waits for all parts of one request before retransmitting DATA.
+A repeated END requests the same parts and request ID. The sender retains
+previously accepted parts for that END and queues one repair at completion.
+Duplicate parts do not extend the wait. New parts can extend the existing
+bounded wait for progress. END after the repair echoes the request ID.
+No child META, RESUME or RESULT is sent for the missing list. The file's final
+RESULT still requires whole-file verification.
 
 ## 16. Recursive repair and limits
 

@@ -27,6 +27,7 @@ from .protocol import (
     encode_filename,
     MetaMessage,
     MissingMessage,
+    MissingPartMessage,
     ResultMessage,
     canonical_missing_ranges,
     checked_chunk_count,
@@ -869,9 +870,13 @@ class FileTransferManager:
         fields: dict[str, Any] = {"message_type": type(message).__name__.removesuffix("Message").upper()}
         if isinstance(message, DataMessage):
             fields["chunk_index"] = message.chunk_index
-        elif isinstance(message, MissingMessage):
+        elif isinstance(message, (MissingMessage, MissingPartMessage)):
             fields["ranges"] = len(message.ranges)
             fields["chunks"] = sum(item.count for item in message.ranges)
+            if isinstance(message, MissingPartMessage):
+                fields["part_number"] = message.part_number
+                fields["part_count"] = message.part_count
+                fields["request_id"] = transfer_id_text(message.request_id)
         return fields
 
     @staticmethod

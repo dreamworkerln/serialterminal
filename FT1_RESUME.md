@@ -26,6 +26,12 @@ service files are not published as downloads. They do not prove ROOT completion.
 New snapshots can contain repair progress. Physical checks for this extension are
 pending and are separate from the historical stage8 evidence below.
 
+The experimental multipart mode documented in [FILE_TRANSFER.md §15.1](FILE_TRANSFER.md#151-experimental-binary-multipart-repair)
+uses the same durable ROOT data and RESUME cursor. Its pending request parts are
+process-local. After both processes restart, an explicit ROOT resume rebuilds the
+missing set at the next END. A controller reconnect within a live process retains
+the current request ID and received parts.
+
 
 This document is the authoritative contract for the controller-recovery and FT1
 resume work implemented by TODO_034 through TODO_037 on `dev_tui`.

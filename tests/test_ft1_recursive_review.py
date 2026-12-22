@@ -320,6 +320,7 @@ def test_huge_missing_declaration_is_counted_and_planned_without_index_expansion
     failures = []
     manager = SimpleNamespace(
         _recursive_frames={100: frame}, _incoming_for=lambda transfer_id: incoming,
+        repair_mode="mrf2",
         _checkpoint_incoming=lambda *args, **kwargs: None,
         _start_list=lambda parent, ranges: lists.append(ranges),
         _fail_incoming=lambda current, failure: failures.append(failure),

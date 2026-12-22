@@ -14,6 +14,7 @@ _DATA_FIXED = struct.Struct(">I")
 _END_FIXED = struct.Struct(">I32sQ")
 _MISSING_COUNT = struct.Struct(">B")
 _MISSING_RANGE = struct.Struct(">II")
+_MISSING_PART_FIXED = struct.Struct(">QQHH")
 _RESULT_FIXED = struct.Struct(">BBB")
 _RESUME_FIXED = struct.Struct(">I")
 
@@ -25,6 +26,7 @@ class MessageType(IntEnum):
     RESULT = 4
     MISSING = 5
     RESUME = 6
+    MISSING_PART = 7
 
 
 class Compression(IntEnum):
@@ -124,6 +126,16 @@ class MissingMessage:
 
 
 @dataclass(frozen=True)
+class MissingPartMessage:
+    transfer_id: int
+    previous_repair_id: int
+    request_id: int
+    part_number: int
+    part_count: int
+    ranges: tuple[MissingRange, ...]
+
+
+@dataclass(frozen=True)
 class ResultMessage:
     transfer_id: int
     ok: bool
@@ -149,6 +161,7 @@ FileMessage = (
     | DataMessage
     | EndMessage
     | MissingMessage
+    | MissingPartMessage
     | ResultMessage
     | ResumeMessage
 )
@@ -367,6 +380,98 @@ def encode_missing(message: MissingMessage, capacity: int) -> bytes:
     return bytes(body)
 
 
+def _encode_range_integer(value: int) -> bytes:
+    result = bytearray()
+    while value >= 128:
+        result.append((value & 127) | 128)
+        value >>= 7
+    result.append(value)
+    return bytes(result)
+
+
+def _decode_range_integer(data: bytes, offset: int) -> tuple[int, int]:
+    value = 0
+    for shift in range(0, 35, 7):
+        if offset == len(data):
+            break
+        byte = data[offset]
+        offset += 1
+        value |= (byte & 127) << shift
+        if byte < 128:
+            if value <= 0xFFFFFFFF and (shift == 0 or byte != 0):
+                return value, offset
+            break
+    raise FileProtocolError("invalid MISSING_PART uint32 varint")
+
+
+def split_missing_parts(transfer_id, previous_repair_id, request_id, ranges, capacity):
+    validate_missing_ranges(ranges)
+    available = capacity - _COMMON.size - _MISSING_PART_FIXED.size
+    groups = []
+    current = []
+    used = previous_end = 0
+    for item in ranges:
+        length = len(_encode_range_integer(item.count))
+        size = len(_encode_range_integer(item.start_chunk - previous_end)) + length
+        if used + size > available and current:
+            groups.append(tuple(current))
+            current = []
+            used = 0
+            # Каждая часть декодируется независимо, даже вне порядка.
+            size = len(_encode_range_integer(item.start_chunk)) + length
+        if size > available:
+            raise FileProtocolError("MISSING_PART range exceeds binary payload capacity")
+        current.append(item)
+        used += size
+        previous_end = item.start_chunk + item.count
+    groups.append(tuple(current))
+    if len(groups) > 0xFFFF:
+        raise FileProtocolError("too many MISSING_PART messages")
+    return tuple(
+        MissingPartMessage(transfer_id, previous_repair_id, request_id, part, len(groups), group)
+        for part, group in enumerate(groups, 1)
+    )
+
+
+def _encode_missing_part(message: MissingPartMessage, capacity: int) -> bytes:
+    if not 0 <= message.previous_repair_id <= 0xFFFFFFFFFFFFFFFF or not 1 <= message.request_id <= 0xFFFFFFFFFFFFFFFF:
+        raise FileProtocolError("invalid MISSING_PART repair identity")
+    if not 1 <= message.part_number <= message.part_count <= 0xFFFF:
+        raise FileProtocolError("invalid MISSING_PART numbering")
+    validate_missing_ranges(message.ranges)
+    body = bytearray(_common(MessageType.MISSING_PART, message.transfer_id))
+    body.extend(_MISSING_PART_FIXED.pack(
+        message.previous_repair_id, message.request_id, message.part_number, message.part_count,
+    ))
+    previous_end = 0
+    for item in message.ranges:
+        body.extend(_encode_range_integer(item.start_chunk - previous_end))
+        body.extend(_encode_range_integer(item.count))
+        previous_end = item.start_chunk + item.count
+    if len(body) > capacity:
+        raise FileProtocolError("MISSING_PART exceeds binary payload capacity")
+    return bytes(body)
+
+
+def _decode_missing_part(data: bytes, offset: int, transfer_id: int) -> MissingPartMessage:
+    if len(data) < offset + _MISSING_PART_FIXED.size + 2:
+        raise FileProtocolError("truncated MISSING_PART")
+    previous, request_id, part, part_count = _MISSING_PART_FIXED.unpack_from(data, offset)
+    if not request_id or not 1 <= part <= part_count:
+        raise FileProtocolError("invalid MISSING_PART identity or numbering")
+    offset += _MISSING_PART_FIXED.size
+    ranges = []
+    previous_end = 0
+    while offset < len(data):
+        gap, offset = _decode_range_integer(data, offset)
+        count, offset = _decode_range_integer(data, offset)
+        start = previous_end + gap
+        ranges.append(MissingRange(start, count))
+        previous_end = start + count
+    validate_missing_ranges(ranges)
+    return MissingPartMessage(transfer_id, previous, request_id, part, part_count, tuple(ranges))
+
+
 def encode_result(message: ResultMessage, capacity: int) -> bytes:
     code_value = _RESULT_CODE_TO_INT.get(message.code)
     if code_value is None:
@@ -412,6 +517,8 @@ def encode_message(message: FileMessage, capacity: int) -> bytes:
         return encode_end(message, capacity)
     if isinstance(message, MissingMessage):
         return encode_missing(message, capacity)
+    if isinstance(message, MissingPartMessage):
+        return _encode_missing_part(message, capacity)
     if isinstance(message, ResultMessage):
         return encode_result(message, capacity)
     if isinstance(message, ResumeMessage):
@@ -511,6 +618,9 @@ def decode_message(data: bytes) -> FileMessage | None:
             wire_sha256=wire_sha256,
             repair_id=repair_id,
         )
+
+    if message_type is MessageType.MISSING_PART:
+        return _decode_missing_part(data, offset, transfer_id)
 
     if message_type is MessageType.MISSING:
         minimum = offset + _MISSING_COUNT.size

@@ -58,7 +58,7 @@ DEFERRED по решению оператора сохранён. Next new thema
 - [TODO_068 — Граница поколения соединения SerialTerminal](todos/TODO_068_TRANSPORT_CONNECTION_GENERATION.md) — CLOSED, CI, BLE reconnect и USB unplug PASS.
 - [TODO_069 — Результат первого BLE GATT write](todos/TODO_069_BLE_GATT_WRITE_OUTCOME.md) — CLOSED, первый GATT exception и полный CI.
 - [TODO_070 — Ограничение ожидания USB TX при закрытии](todos/TODO_070_USB_WRITE_DRAIN_SHUTDOWN.md) — CLOSED, CI и USB unplug под записью PASS.
-- [TODO_071 — Вместимость и стоимость запроса досылки FT1](todos/TODO_071_FT1_REPAIR_REQUEST_EFFICIENCY.md) — OPEN. Сравнить MRF2 и короткий запрос, сохранив корреляцию раундов и восстановление.
+- [TODO_071 — Бинарный MISSING с нумерацией частей](todos/TODO_071_FT1_REPAIR_REQUEST_EFFICIENCY.md) — IMPLEMENTED как экспериментальный режим. Сборка, повторы и сравнение с MRF2 проверены в модели. Аппаратная проверка и смена режима по умолчанию OPEN.
 - [TODO_072 — Проверка полноты на END без перебора индексов](todos/TODO_072_FT1_END_COMPLETENESS.md) — CLOSED. Линейный проход убран, регрессия и 1481 тест в локальном CI PASS.
 - [TODO_073 — Локализация повреждённого DATA для досылки](todos/TODO_073_FT1_DATA_CORRUPTION_LOCALIZATION.md) — OPEN. Выбрать способ локализации, сохранить итоговую верификацию файла.
 

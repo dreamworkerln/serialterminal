@@ -10,10 +10,11 @@ import threading
 import time
 
 from . import core, manager, resumable
+from .outbox import OutboxError
 from .received import ReceivedRanges, DEFAULT_MAX_RECEIVED_RANGES
 from .protocol import (
-    EndMessage, FileProtocolError, MetaMessage, MissingMessage, MissingRange,
-    ResultMessage, decode_message, parse_transfer_id,
+    EndMessage, FileProtocolError, MetaMessage, MissingMessage, MissingPartMessage, MissingRange,
+    ResultMessage, decode_message, parse_transfer_id, split_missing_parts,
     transfer_id_text, validate_missing_ranges,
 )
 
@@ -23,6 +24,23 @@ FILE_MAX_NO_PROGRESS_CYCLES = 3
 _LIST_HEADER = struct.Struct('>4sQII')
 _LIST_RANGE = struct.Struct('>II')
 _LIST_MAGIC = b'MRF2'
+
+
+@dataclass
+class _MissingReply:
+    end: EndMessage
+    parts: tuple[MissingPartMessage, ...]
+    job: object | None = None
+
+
+@dataclass
+class _MissingAssembly:
+    request_id: int
+    part_count: int
+    parts: dict[int, tuple[MissingRange, ...]] = field(default_factory=dict)
+    range_count: int = 0
+    updated_at: float = 0.0
+    complete: bool = False
 
 
 @dataclass
@@ -47,6 +65,8 @@ class _Frame:
     settled: bool = False
     cancel_queued: bool = False
     ending: bool = False
+    missing_reply: _MissingReply | None = None
+    missing_assembly: _MissingAssembly | None = None
 
 
 def write_missing_list(path, parent_id, ranges):
@@ -82,7 +102,8 @@ def read_missing_list(path, parent_id, chunk_count, request_id, *, max_ranges=DE
 
 def initialize(self, *args, max_missing_percent=FILE_MAX_MISSING_PERCENT,
                max_recursion_depth=FILE_MAX_RECURSION_DEPTH,
-               max_no_progress_cycles=FILE_MAX_NO_PROGRESS_CYCLES, **kwargs):
+               max_no_progress_cycles=FILE_MAX_NO_PROGRESS_CYCLES,
+               repair_mode=None, **kwargs):
     if isinstance(max_missing_percent, bool) or not isinstance(max_missing_percent, int) or not 0 <= max_missing_percent <= 100:
         raise ValueError('max_missing_percent must be an integer in 0..100')
     if (type(max_recursion_depth) is not int or not 1 <= max_recursion_depth <= 8 or
@@ -91,6 +112,11 @@ def initialize(self, *args, max_missing_percent=FILE_MAX_MISSING_PERCENT,
     self.max_missing_percent = max_missing_percent
     self.max_recursion_depth = max_recursion_depth
     self.max_no_progress_cycles = max_no_progress_cycles
+    if repair_mode is None:
+        repair_mode = os.environ.get("SERIALTERMINAL_FT1_REPAIR_MODE", "mrf2")
+    if repair_mode not in {"mrf2", "multipart"}:
+        raise ValueError("FT1 repair mode must be mrf2 or multipart")
+    self.repair_mode = repair_mode
     self._recursive_frames = {}
     self._recursive_root_id = None
     manager.initialize(self, *args, **kwargs)
@@ -154,6 +180,8 @@ def _send_message_direct(self, message, *, cancel_event, deadline=None):
         with self._lock:
             frame = self._recursive_frames.get(message.transfer_id)
             if frame is not None:
+                if frame.last_end != message:
+                    frame.missing_assembly = None
                 frame.last_end = message
     resumable._send_message_direct(self, message, cancel_event=cancel_event, deadline=deadline)
 
@@ -173,7 +201,8 @@ def _handle_meta(self, meta):
                 self._touch_incoming(existing_frame.incoming)
             if existing_frame.record.state == 'completed':
                 self._send_result_async(existing_frame.record, ResultMessage(meta.transfer_id, True, 'ok', ''))
-            elif existing_frame.incoming is not None and existing_frame.child_id is None:
+            elif (existing_frame.incoming is not None and existing_frame.child_id is None
+                  and existing_frame.missing_reply is None):
                 self._send_resume(existing_frame.incoming)
             return
         if meta.parent_transfer_id:
@@ -310,6 +339,87 @@ def _start_list(self, parent, ranges):
             raise
 
 
+def _queue_missing_reply(self, frame):
+    reply = frame.missing_reply
+    if reply.job is not None and not reply.job.done.is_set():
+        return
+
+    def send_parts():
+        for part in reply.parts:
+            with self._lock:
+                if (frame.missing_reply is not reply or frame.ending or
+                        frame.record.state in core._TERMINAL_STATES):
+                    return
+            self._send_message_direct(part, cancel_event=frame.record.cancel_event)
+            with self._lock:
+                if frame.missing_reply is reply and not frame.ending:
+                    self._touch_incoming(frame.incoming)
+
+    def delivery_failed(exc):
+        # Повтор того же END поднимет исходные части с прежним request_id.
+        frame.record.event("missing_parts_delivery_failed", error=str(exc))
+
+    try:
+        # Один job на весь список, даже если частей больше ёмкости outbox.
+        reply.job = self._outbox.submit(send_parts, on_error=delivery_failed)
+    except OutboxError as exc:
+        delivery_failed(exc)
+
+
+def _receive_missing_part(self, message):
+    with self._lock:
+        frame = self._recursive_frames.get(message.transfer_id)
+        if (frame is None or frame.record.direction != "TX" or frame.ending or
+                frame.record.state in core._TERMINAL_STATES or frame.last_end is None or
+                message.previous_repair_id != frame.last_end.repair_id or
+                message.request_id == message.previous_repair_id or frame.child_id is not None):
+            return
+        record = frame.record
+        with record._condition:
+            _accept_missing_part(frame, message, self.max_received_ranges + 1)
+
+
+def _accept_missing_part(frame, message, max_ranges):
+    record = frame.record
+    limit = min(max_ranges, (record.chunks_total + 1) // 2)
+    last = message.ranges[-1]
+    if (message.part_count > limit or len(message.ranges) > limit or
+            last.start_chunk + last.count > record.chunks_total):
+        record.event("missing_part_rejected", reason="range_budget")
+        return
+    assembly = frame.missing_assembly
+    if assembly is None:
+        if frame.requests:
+            return
+        assembly = frame.missing_assembly = _MissingAssembly(message.request_id, message.part_count)
+    if message.request_id != assembly.request_id or message.part_count != assembly.part_count:
+        record.event("missing_part_rejected", reason="conflicting_request")
+        return
+    previous = assembly.parts.get(message.part_number)
+    if previous is not None:
+        if previous != message.ranges:
+            record.event("missing_part_rejected", reason="conflicting_part")
+        return
+    if assembly.range_count + len(message.ranges) > limit:
+        record.event("missing_part_rejected", reason="range_budget")
+        return
+
+    assembly.parts[message.part_number] = message.ranges
+    if len(assembly.parts) == assembly.part_count:
+        ranges = tuple(item for part in range(1, assembly.part_count + 1) for item in assembly.parts[part])
+        try:
+            validate_missing_ranges(ranges, chunk_count=record.chunks_total)
+        except FileProtocolError:
+            del assembly.parts[message.part_number]
+            record.event("missing_part_rejected", reason="invalid_complete_ranges")
+            return
+        assembly.complete = True
+        frame.requests.append(MissingMessage(message.transfer_id, ranges, request_id=message.request_id))
+    assembly.range_count += len(message.ranges)
+    assembly.updated_at = time.monotonic()
+    record._condition.notify_all()
+
+
 def _handle_end(self, message):
     frame = self._recursive_frames.get(message.transfer_id)
     incoming = self._incoming_for(message.transfer_id)
@@ -318,6 +428,10 @@ def _handle_end(self, message):
         return
     if message.chunk_count != frame.record.chunks_total:
         resumable._handle_end(self, message)
+        return
+    if frame.missing_reply is not None and frame.missing_reply.end == message:
+        self._touch_incoming(incoming)
+        _queue_missing_reply(self, frame)
         return
     if message.repair_id != frame.request_id:
         frame.record.event('end_ignored', reason='stale_repair_id', repair_id=transfer_id_text(message.repair_id))
@@ -332,6 +446,7 @@ def _handle_end(self, message):
         return
     total = frame.record.chunks_total - len(incoming.received)
     if not total:
+        frame.missing_reply = None
         resumable._handle_end(self, message)
         return
     try:
@@ -361,7 +476,19 @@ def _handle_end(self, message):
                 cursor = index + 1
             if cursor < frame.record.chunks_total:
                 ranges.append(MissingRange(cursor, frame.record.chunks_total - cursor))
-        self._start_list(frame, tuple(ranges))
+        if self.repair_mode == "multipart":
+            try:
+                parts = split_missing_parts(message.transfer_id, message.repair_id,
+                                            self._new_child_id(frame), tuple(ranges),
+                                            self.transport.payload_capacity)
+            except FileProtocolError as exc:
+                raise core.FileTransferError("repair_too_large", str(exc), phase="repairing") from exc
+            frame.missing_reply = _MissingReply(message, parts)
+            frame.request_id = parts[0].request_id
+            frame.record.set_state("repair_requested")
+            _queue_missing_reply(self, frame)
+        else:
+            self._start_list(frame, tuple(ranges))
     except core.FileTransferError as exc:
         self._fail_incoming(incoming, exc)
     except Exception as exc:
@@ -554,6 +681,11 @@ def _await_remote_completion(self, record, prepared, *, meta, end, chunk_size):
                     record._condition.wait()
                     deadline = time.monotonic() + interval
                     continue
+                assembly = frame.missing_assembly
+                if assembly is not None and not assembly.complete:
+                    # Лишь новая принятая часть продлевает ожидание. Общее
+                    # число продлений ограничено числом частей запроса.
+                    deadline = max(deadline, assembly.updated_at + interval)
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
@@ -602,6 +734,8 @@ def cancel(self, transfer_id, *, expected_attempt=None):
 
 
 def feed_binary(self, payload):
+    if self.repair_mode == "multipart" and len(payload) > self.transport.payload_capacity:
+        return
     try:
         message = decode_message(payload)
     except FileProtocolError:
@@ -617,6 +751,10 @@ def feed_binary(self, payload):
                 root.record._cancelled_by_peer = True
                 root.record.event('remote_cancel_received')
                 self.cancel(root.record.transfer_id)
+        return
+    if isinstance(message, MissingPartMessage):
+        if self.repair_mode == "multipart":
+            _receive_missing_part(self, message)
         return
     if isinstance(message, MissingMessage):
         # В текущем протоколе запрос принимается только из проверенного
