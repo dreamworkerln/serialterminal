@@ -10,17 +10,25 @@ from ...file_transfer.transport import BinaryUserCancelled, BinaryUserError
 from .controller_lifecycle import parse_controller_lifecycle_line
 
 
-# Размеры ProtocolFrame, retry policy и запас на ACK соответствуют Chatter.
+# Размеры RF v5, окно SACK и пределы попыток соответствуют Chatter.
 FRAME_HEADER_BYTES = 12
-ACK_FRAME_BYTES = 14
+SACK_REQUEST_BYTES = 15
+SACK_RESPONSE_BYTES = 20
 MAX_FRAME_BYTES = 255
 MAX_ATTEMPTS = 5
-# Доля суммарного ToA DATA и ACK. Нижняя граница покрывает опрос RX и main loop
+# Доля суммарного ToA запроса и ответа. Нижняя граница покрывает опрос RX и main loop
 # обеих нод по конфигурации прошивки.
 RESPONSE_MARGIN_PERCENT = 10
 MIN_RESPONSE_SERVICE_US = 2 * (1_000 + 1_000)
 TX_TIMEOUT_TOA_FACTOR = 1.5
-MAX_BACKOFF_SHIFT = 2
+MACHINE_SLOTS = 2
+# RADIO_TX_IRQ_POLL_INTERVAL_US + MAIN_LOOP_IDLE_DELAY_MS.
+SACK_REPLY_SERVICE_S = 0.002
+# Firmware ограничивает OUTPUT_BUSY на двухсекундную запись каждой из
+# 16 очередных + максимум 32 кадров одного уже готового батча.
+SACK_OUTPUT_WAIT_S = 2.0 * (16 + 32)
+# Ожидание своего приоритета, полный рабочий прыжок и окно синхронизации.
+HOPS_PER_ATTEMPT = 3
 LOCAL_COMMAND_TIMEOUT_S = 5.0
 
 
@@ -34,11 +42,12 @@ class RadioTiming:
     implicit_header: bool = False
     ldro: bool | None = None
     attempts: int = MAX_ATTEMPTS
+    hop_dwell_us: int = 0
 
     def __post_init__(self):
         if not (6 <= self.sf <= 12 and 7800 <= self.bandwidth_hz <= 500000
                 and 5 <= self.coding_rate <= 8 and 1 <= self.preamble <= 65535
-                and 1 <= self.attempts <= MAX_ATTEMPTS):
+                and 1 <= self.attempts <= MAX_ATTEMPTS and self.hop_dwell_us >= 0):
             raise ValueError("invalid Chatter PHY/retry configuration")
 
     def _toa_us(self, frame_bytes: int) -> int:
@@ -57,43 +66,44 @@ class RadioTiming:
         # RadioLib SX127x getTimeOnAir округляет вверх до целой миллисекунды.
         return ((self._toa_us(frame_bytes) + 999) // 1_000) / 1_000
 
-    def ack_response_margin_s(self, data_frame_bytes: int) -> float:
-        airtime_us = self._toa_us(data_frame_bytes) + self._toa_us(ACK_FRAME_BYTES)
-        scaled_us = (airtime_us * RESPONSE_MARGIN_PERCENT + 99) // 100
-        return ((max(scaled_us, MIN_RESPONSE_SERVICE_US) + 999) // 1_000) / 1_000
+    def sack_response_window_s(self) -> float:
+        response = self._toa_us(SACK_RESPONSE_BYTES)
+        pair = self._toa_us(SACK_REQUEST_BYTES) + response
+        service = max((pair * RESPONSE_MARGIN_PERCENT + 99) // 100, MIN_RESPONSE_SERVICE_US)
+        rounded_service_s = ((service + 999) // 1_000) / 1_000
+        preamble_s = (self.preamble + 4.25) * (1 << self.sf) / self.bandwidth_hz
+        return response / 1_000_000 + rounded_service_s + preamble_s + SACK_REPLY_SERVICE_S
 
     def transaction_s(self, payload_bytes: int = MAX_FRAME_BYTES - FRAME_HEADER_BYTES) -> float:
-        frame_bytes = FRAME_HEADER_BYTES + payload_bytes
-        user = self.toa_s(frame_bytes)
-        ack = self.toa_s(ACK_FRAME_BYTES)
-        response_margin = self.ack_response_margin_s(frame_bytes)
-        backoff = sum(math.ceil(user * 1000 * 0.5 * (1 << min(n, MAX_BACKOFF_SHIFT))) / 1000
-                      + math.ceil(user * 1000 * (1 << min(n, MAX_BACKOFF_SHIFT))) / 1000
-                      for n in range(self.attempts - 1))
-        # Это deadline, а не pacing. Учитываем TxDone watchdog, ACK и максимум
-        # jitter каждой попытки; посторонний непрерывный RF traffic этим не ограничен.
-        return (self.attempts * (TX_TIMEOUT_TOA_FACTOR * user + ack + response_margin)
-                + backoff + 2 * (1 << self.sf) / self.bandwidth_hz + response_margin)
+        data = MACHINE_SLOTS * TX_TIMEOUT_TOA_FACTOR * self.toa_s(FRAME_HEADER_BYTES + payload_bytes)
+        request = self.toa_s(SACK_REQUEST_BYTES)
+        # SACK_REQ backoff ограничен двумя его ToA. Число запросов и раундов
+        # DATA ограничивается раздельно, в том числе когда теряется сам ответ.
+        query = (TX_TIMEOUT_TOA_FACTOR + 2) * request + self.sack_response_window_s()
+        attempts = self.attempts
+        hop_wait = (1 + attempts * attempts) * HOPS_PER_ATTEMPT * self.hop_dwell_us / 1_000_000
+        return attempts * (data + attempts * query) + hop_wait
 
     def budget_s(self, purpose: str, payload_bytes: int = 243) -> float:
         if purpose == "cancel":
-            # CANCEL не запускает следующие attempts, но уже начатый RF packet
-            # может завершаться до TxDone watchdog и освобождения ACK/RX boundary.
-            frame_bytes = FRAME_HEADER_BYTES + payload_bytes
-            return (TX_TIMEOUT_TOA_FACTOR * self.toa_s(frame_bytes)
-                    + self.toa_s(ACK_FRAME_BYTES) + self.ack_response_margin_s(frame_bytes)
-                    + 2 * (1 << self.sf) / self.bandwidth_hz + LOCAL_COMMAND_TIMEOUT_S)
-        transaction = self.transaction_s(payload_bytes)
-        slots = {"binary": 2, "drain": 2, "control": 4, "resume": 4}.get(purpose)
+            # CANCEL ждёт границу уже начатого TX. Дальнейшие RF попытки
+            # отменены и не требуют ожидания многократных прыжков.
+            return (TX_TIMEOUT_TOA_FACTOR * self.toa_s(FRAME_HEADER_BYTES + payload_bytes)
+                    + self.sack_response_window_s() + LOCAL_COMMAND_TIMEOUT_S)
+        slots = {"binary": MACHINE_SLOTS, "drain": MACHINE_SLOTS,
+                 "control": 2 * MACHINE_SLOTS, "resume": 2 * MACHINE_SLOTS}.get(purpose)
         if slots is None:
             raise ValueError(f"unknown timing purpose: {purpose}")
-        # Два firmware slots могут обслуживаться последовательно. Для FT1
-        # ответа резервируем обе очереди: передающий END/META и обратный RESULT/RESUME.
-        return slots * transaction + LOCAL_COMMAND_TIMEOUT_S
+        # OUTPUT_BUSY удерживает уже принятый firmware SUBMIT. FT1 control
+        # replay имеет собственный таймер после завершения локальной отправки.
+        output_wait = SACK_OUTPUT_WAIT_S if purpose in {"binary", "drain"} else 0.0
+        return slots * (self.transaction_s(payload_bytes) + output_wait) + LOCAL_COMMAND_TIMEOUT_S
 
 
 _CFG_RADIO = re.compile(r"CFG RADIO .* sf=(\d+) bw=([\d.]+) kHz")
 _CFG_LINK = re.compile(r"CFG LINK .*retry=(ON|OFF) attempts=(\d+)")
+_CFG_FHSS = re.compile(r"^\[SYS\] CFG FHSS state=(off|acquiring|hopping) dwell_us=(\d+)$")
+_FHSS_STATUS = re.compile(r"^\[SYS\] FHSS role=\w+ state=\w+ freq=\d+KHz grid_channels=\d+$")
 
 
 class RadioTimingReader:
@@ -120,7 +130,9 @@ class RadioTimingReader:
 
     def feed_line(self, line: str):
         with self.condition:
-            if parse_controller_lifecycle_line(line) is not None or (
+            if (parse_controller_lifecycle_line(line) is not None or _FHSS_STATUS.fullmatch(line)
+                or line.startswith("[SYS] S-FHSS active role=")
+                or line == "[SYS] S-FHSS expired, returning to A-FHSS") or (
                 line.startswith("[SYS]") and any(marker in line for marker in (" SAVED", "phase=repair", "phase=validate"))
             ):
                 self.revision += 1
@@ -134,10 +146,13 @@ class RadioTimingReader:
                 return
             radio = _CFG_RADIO.search(line)
             link = _CFG_LINK.search(line)
+            fhss = _CFG_FHSS.fullmatch(line)
             if radio:
                 self.fields.update(expected_sf=int(radio[1]), expected_bw=int(round(float(radio[2]) * 1000)))
             if link:
                 self.fields["attempts"] = int(link[2]) if link[1] == "ON" else 1
+            if fhss:
+                self.fields.update(fhss_state=fhss[1], hop_dwell_us=int(fhss[2]))
             if "RADIO_CONFIG_REGS phase=read" in line or "RADIO_CONFIG_DECODE phase=read" in line:
                 for key, value in re.findall(r"(\w+)=([^ ]+)", line.strip()):
                     self.fields[key] = value
@@ -178,10 +193,17 @@ class RadioTimingReader:
                     try:
                         if f["bank"] != "LoRa" or int(f["sf"]) != f["expected_sf"] or int(f["bw_Hz"]) != f["expected_bw"]:
                             raise ValueError("radio readback differs from node PHY")
+                        dwell = f.get("hop_dwell_us", 0)
+                        state = f.get("fhss_state", "off")
+                        if state == "acquiring":
+                            raise BinaryUserError("radio_fhss_acquiring", "FHSS is still acquiring")
+                        if (state == "hopping") != (dwell > 0):
+                            raise ValueError("invalid FHSS dwell")
                         result = RadioTiming(sf=int(f["sf"]), bandwidth_hz=int(f["bw_Hz"]),
                                              coding_rate=int(f["cr"].split("/")[1]), preamble=int(f["preamble"]),
                                              crc=bool(int(f["crc"])), implicit_header=f["header"] == "implicit",
-                                             ldro=bool(int(f["ldro"])), attempts=int(f["attempts"]))
+                                             ldro=bool(int(f["ldro"])), attempts=int(f["attempts"]),
+                                             hop_dwell_us=dwell)
                     except (KeyError, ValueError, TypeError) as exc:
                         raise BinaryUserError("radio_timing_unavailable", f"invalid radio timing readback: {exc}") from exc
                     if identity != (self.adapter._generation(), self.adapter._controller_epoch, self.revision):
@@ -190,7 +212,8 @@ class RadioTimingReader:
                     self.last_snapshot = result
                     self.identity = identity
                 self.adapter._timing("radio_timing_read", sf=result.sf, bandwidth_hz=result.bandwidth_hz,
-                                     attempts=result.attempts, binary_budget_s=result.budget_s("binary"),
+                                     attempts=result.attempts, hop_dwell_us=result.hop_dwell_us,
+                                     binary_budget_s=result.budget_s("binary"),
                                      control_budget_s=result.budget_s("control"))
                 return result
             finally:

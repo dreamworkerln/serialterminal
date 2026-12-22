@@ -214,14 +214,14 @@ class ChatterBinaryUserAdapter:
         try:
             phy = self._radio_timing.get()
         except BinaryUserError as exc:
-            if purpose not in {"control", "resume"} or exc.code != "local_controller_reset":
+            if purpose not in {"control", "resume"} or exc.code not in {"local_controller_reset", "radio_fhss_acquiring"}:
                 raise
             with self._radio_timing.condition:
                 phy = self._radio_timing.last_snapshot
             if phy is None:
                 raise
             # Idle/control deadline уже принятого файла можно оценить во время
-            # boot. Это не RF admission: _binary_budget_s требует свежий readback.
+            # boot или повторной встречи. RF admission требует свежий readback.
             self._timing("radio_timing_estimate", purpose=purpose, reason=exc.code,
                          sf=phy.sf, bandwidth_hz=phy.bandwidth_hz)
         return phy.budget_s(purpose, payload_bytes)

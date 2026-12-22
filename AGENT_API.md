@@ -478,8 +478,9 @@ A WELCOME selects machine mode; only an explicit old-firmware command rejection
 selects legacy `/bin` compatibility. Silence is `machine_negotiation_timeout`.
 The [shared contract](CHATTER_MACHINE_PROTOCOL_V1.md) defines CRC, epoch/request
 identity, two outstanding slots and the cached local QUERY recovery path.
-ACCEPTED and TX_DONE do not settle a machine send: LINK_OK requires the existing
-matching radio ACK. It still does not prove remote ST storage. Human DELIVERY
+ACCEPTED and TX_DONE do not settle a machine send. In RF v5, LINK_OK requires
+the matching radio SACK for the completed batch. It still does not prove remote
+ST storage. Human DELIVERY
 telemetry never drives FT1. UNKNOWN/unsettled outcomes block new submissions.
 A terminal DATA LINK_FAIL records `binary_send_link_failed` and continues the
 file stream to END; this applies to ROOT, missing-list DATA and requested repair
@@ -521,8 +522,13 @@ generation. During a local reboot, the last verified PHY may estimate existing
 control/idle waits; it never authorizes a new RF send. SAVED/repair clears that
 estimate, and after READY the profile reads fresh PHY. Missing, mismatched or stale
 readback for RF admission fails with `radio_timing_unavailable`
-(or `local_controller_reset`) before RF submission. Deadlines cover LoRa ToA, firmware
-ACK/retry/backoff and both machine slots. They add no pacing or host RF retransmission.
+(or `local_controller_reset`) before RF submission. Deadlines cover LoRa ToA,
+SACK request and response, bounded retries and both machine slots. When
+`CFG FHSS` reports a confirmed session, the profile uses its hop duration.
+During acquisition, new RF submissions fail with `radio_fhss_acquiring`.
+Accepted FT1 operations can use the last verified timing for control and idle
+deadlines while the nodes meet again. These budgets add no pacing or host RF
+retransmission.
 The full timing inventory and formulas are in [TIMING_AUDIT.md](TIMING_AUDIT.md).
 
 Abandoned incoming transfers fail with `remote_sender_timeout` after a derived

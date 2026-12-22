@@ -20,16 +20,20 @@ def test_budget_follows_phy_retry_and_header_settings():
     narrow = RadioTiming(12,7800)
     assert fast.budget_s('binary') < slow.budget_s('binary') < narrow.budget_s('binary')
     assert narrow.budget_s('binary') > 3600  # допустимый PHY не обрезается часом
-    assert slow.budget_s('control') > slow.budget_s('binary') > 39.199
+    assert slow.transaction_s() < narrow.transaction_s()
+    assert slow.budget_s('binary') > 39.199
     assert RadioTiming(12,500000,attempts=1).transaction_s() < slow.transaction_s()
     assert RadioTiming(12,125000,ldro=True).toa_s(255) > RadioTiming(12,125000,ldro=False).toa_s(255)
     assert RadioTiming(9,125000,coding_rate=8,preamble=12).toa_s(255) > RadioTiming(9,125000).toa_s(255)
 
 
-def test_ack_response_margin_matches_firmware():
-    assert RadioTiming(7, 500000).ack_response_margin_s(12) == 0.004
-    assert RadioTiming(7, 500000).ack_response_margin_s(255) == 0.012
-    assert RadioTiming(10, 250000, ldro=True).ack_response_margin_s(255) == 0.156
+def test_sack_response_budget_and_hopping_scale():
+    fixed = RadioTiming(7, 500000)
+    hopping = RadioTiming(7, 500000, hop_dwell_us=300000)
+    assert fixed.sack_response_window_s() == pytest.approx(0.02328)
+    assert hopping.budget_s("binary") > fixed.budget_s("binary")
+    assert hopping.budget_s("control") > fixed.budget_s("control")
+    assert hopping.budget_s("cancel") == fixed.budget_s("cancel")
 
 
 class TimingNode:
@@ -40,6 +44,8 @@ class TimingNode:
         self.sf = 12
         self.generation = 1
         self.bad_bank = False
+        self.fhss_state = None
+        self.dwell = 0
         self.change_generation_during_read = False
 
     def send(self, text):
@@ -49,6 +55,8 @@ class TimingNode:
         if text == '/config':
             human(f'[SYS] CFG RADIO power=2 dBm freq=470 MHz sf={self.sf} bw=500 kHz')
             human('[SYS] CFG LINK heartbeat=OFF retry=ON attempts=5 diag=OFF')
+            if self.fhss_state is not None:
+                human(f'[SYS] CFG FHSS state={self.fhss_state} dwell_us={self.dwell}')
         elif text == '/radio read config':
             human('[SYS] RADIO_CONFIG_REGS phase=read preamble=8 sync=12')
             bank = 'FSK' if self.bad_bank else 'LoRa'
@@ -105,6 +113,29 @@ def test_fresh_phy_is_read_once_then_invalidated_by_generation_and_config():
     client.timing_budget_s('control')
     assert len(node.commands) == 6
     assert not node.submissions
+    client.close()
+
+
+def test_fhss_transition_invalidates_cached_phy_budget():
+    client, node = timing_client()
+    fixed = client.timing_budget_s('binary')
+    node.fhss_state = 'hopping'
+    node.dwell = 300000
+    client.feed_line('chat', '[SYS] S-FHSS active role=seeker')
+    assert client.timing_budget_s('binary') > fixed
+    assert client.legacy._radio_timing.snapshot.hop_dwell_us == 300000
+    node.fhss_state = 'acquiring'
+    node.dwell = 0
+    client.feed_line('chat', '[SYS] S-FHSS expired, returning to A-FHSS')
+    assert client.timing_budget_s('control') == RadioTiming(
+        node.sf, 500000, hop_dwell_us=300000,
+    ).budget_s('control')
+    with pytest.raises(BinaryUserError, match='FHSS is still acquiring'):
+        client.submit_binary(b'no RF during rendezvous')
+    assert not node.submissions
+    node.fhss_state = 'off'
+    client.feed_line('chat', '[SYS] FHSS role=unset state=off freq=470000KHz grid_channels=10')
+    assert client.timing_budget_s('binary') == fixed
     client.close()
 
 
