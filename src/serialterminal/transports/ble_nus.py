@@ -344,8 +344,15 @@ class BleNusTransport(Transport):
             await asyncio.wait_for(stop_notifications(), DEFAULTS.ble_cleanup.notify_timeout_s)
         except asyncio.TimeoutError:
             errors.append("stop_notify: TimeoutError")
+
+        # BlueZ ставит двухсекундный таймер перед HCI Disconnect. Оставляем
+        # запас на округление таймера, ответ D-Bus и уведомление Connected.
+        disconnect_timeout = (
+            DEFAULTS.ble_cleanup.bluez_disconnect_timeout_s
+            if backend is not None else DEFAULTS.ble_cleanup.disconnect_timeout_s
+        )
         try:
-            await asyncio.wait_for(client.disconnect(), DEFAULTS.ble_cleanup.disconnect_timeout_s)
+            await asyncio.wait_for(client.disconnect(), disconnect_timeout)
         except Exception as exc:
             errors.append(f"disconnect: {type(exc).__name__}: {exc}")
 

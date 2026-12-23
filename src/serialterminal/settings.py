@@ -27,8 +27,9 @@ class SessionDefaults:
 class BleCleanupDefaults:
     notify_timeout_s: float = 1.0
     disconnect_timeout_s: float = 2.0
+    bluez_disconnect_timeout_s: float = 4.0
     bluez_timeout_s: float = 3.0
-    shutdown_timeout_s: float = 8.0
+    shutdown_timeout_s: float = 10.0
 
 
 @dataclass(frozen=True)

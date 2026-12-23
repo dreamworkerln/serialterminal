@@ -147,7 +147,8 @@ def make_transport(monkeypatch, *, mode="stuck", bluez=True):
     monkeypatch.setattr(Client, "disconnect", disconnect)
     defaults = replace(ble_nus.DEFAULTS, ble_cleanup=replace(
         ble_nus.DEFAULTS.ble_cleanup, notify_timeout_s=.03,
-        disconnect_timeout_s=.03, bluez_timeout_s=.05, shutdown_timeout_s=1,
+        disconnect_timeout_s=.03, bluez_disconnect_timeout_s=.03,
+        bluez_timeout_s=.05, shutdown_timeout_s=1,
     ))
     monkeypatch.setattr(ble_nus, "DEFAULTS", defaults)
     transport = ble_nus.BleNusTransport(ble_nus.BleDeviceIdentity(device.name, device.address),
@@ -186,6 +187,27 @@ def test_stalled_notifications_cannot_prevent_release(monkeypatch):
     assert transport.release_report["result"] == "disconnected"
     assert "stop_notify: TimeoutError" in transport.release_report["cleanup_errors"]
     assert not bus.devices[PATH]
+
+
+def test_bluez_disconnect_can_finish_after_generic_timeout(monkeypatch):
+    transport, Client, bus = make_transport(monkeypatch, mode="normal")
+    defaults = replace(ble_nus.DEFAULTS, ble_cleanup=replace(
+        ble_nus.DEFAULTS.ble_cleanup, bluez_disconnect_timeout_s=.3,
+    ))
+    monkeypatch.setattr(ble_nus, "DEFAULTS", defaults)
+    original_disconnect = Client.disconnect
+
+    async def delayed_disconnect(client):
+        await asyncio.sleep(.06)
+        await original_disconnect(client)
+
+    monkeypatch.setattr(Client, "disconnect", delayed_disconnect)
+    assert transport.connect()
+    transport.close()
+    assert transport.release_report["result"] == "disconnected"
+    assert transport.release_report["cleanup_errors"] == []
+    assert not transport.release_report["forced"]
+    assert [call[2] for call in bus.calls] == ["Get"]
 
 
 def test_host_denial_is_preserved_in_application_log_and_session_events(monkeypatch, tmp_path, capsys):
@@ -304,7 +326,7 @@ def test_reconnect_waits_for_old_cleanup_and_stale_callback_cannot_disconnect_ne
     # Увеличиваем только fake cleanup budget, чтобы тест проверял ordering,
     # а не зависел от планировщика внутри искусственного 30 ms timeout.
     monkeypatch.setattr(ble_nus, "DEFAULTS", replace(ble_nus.DEFAULTS,
-        ble_cleanup=replace(ble_nus.DEFAULTS.ble_cleanup, disconnect_timeout_s=1)))
+        ble_cleanup=replace(ble_nus.DEFAULTS.ble_cleanup, bluez_disconnect_timeout_s=1)))
     closer = threading.Thread(target=transport.disconnect)
     closer.start();assert started.wait(1)
     result = []
