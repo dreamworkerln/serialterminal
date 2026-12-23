@@ -785,11 +785,46 @@ USB Serial RX/TX остаются full-duplex: blocking read не держит �
 CI на каждый push/PR выполняет:
 
 ```text
-python -m compileall -q src serialterminal.py tools
-ruff check src tests serialterminal.py tools
-lizard -l python -C 10 -L 80 -a 5 src serialterminal.py tools   # advisory
+python -m compileall -q src serialterminal.py usb_timing_logger.py tools scripts
+ruff check src tests serialterminal.py usb_timing_logger.py tools scripts
+lizard -l python -C 10 -L 80 -a 5 src serialterminal.py usb_timing_logger.py tools scripts   # advisory
 pytest -q
 ```
+
+### Локальный CI через Docker и `act`
+
+На Linux-хосте для сборки нужны Docker с BuildKit и `curl`. Из корня репозитория
+можно отдельно собрать образ и проверить его идентификатор.
+
+```bash
+./scripts/run_full_ci_act.sh --build-only
+docker image inspect serialterminal-ci:local --format '{{.Id}}'
+```
+
+Скрипт собирает образ `serialterminal-ci:local` на базе
+`catthehacker/ubuntu:act-latest` по [Dockerfile](ci/Dockerfile). В образ
+скачиваются Python-пакеты из `pyproject.toml` для Python 3.12.
+
+Скрипт берёт `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy`
+и их варианты в верхнем регистре из окружения. С прокси на `localhost`,
+`127.0.0.1` или `::1` Docker Build использует сеть хоста. При сетевом сбое
+первого обращения к PyPI скрипт один раз пробует другой маршрут, если прокси
+настроен. После успешной сборки он атомарно сохраняет `direct` или `proxy`
+в `build/ci-network-route`. Если переменные прокси пусты, сборка идёт
+напрямую независимо от сохранённого маршрута. Контейнер `act` получает
+выбранные proxy-переменные для сетевых шагов вроде `setup-python`. Кэш
+`act` на loopback доступен напрямую через `no_proxy` и `NO_PROXY`.
+
+Для полного прогона на хосте также нужны Python 3 и `act`.
+
+```bash
+./scripts/run_full_ci_act.sh
+```
+
+Запускатель проверяет маршрут, при необходимости обновляет образ через Docker
+Build и запускает `.github/workflows/ci.yml`. Pip устанавливает зависимости из
+образа. Для первичной загрузки GitHub Actions и Python через `setup-python`
+нужен доступ к GitHub.
 
 Покрыты generic profile zero-preamble behavior, Chatter profile behavior, human profile selection, BLE injected receive layout, shared `ManagedSession` reconnect/order/stream events, multi-session agent manager, explicit per-session agent profiles, async `observe`, raw-event/logical-line correlation и paired forensic/console run logging.
 
