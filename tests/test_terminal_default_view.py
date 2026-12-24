@@ -71,7 +71,7 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
         session._submit_interactive_line("/power")
         session._submit_interactive_line("/power 20")
         session._submit_interactive_line("/freq 480.355")
-        session._submit_interactive_line("/freq-oob on")
+        session._submit_interactive_line("/freq-limit on")
         session._submit_interactive_line("/sf 9")
         session._submit_interactive_line("/bw 31.25")
         session._submit_interactive_line("/config reset")
@@ -80,16 +80,23 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
         session._submit_interactive_line("/diag size 100")
         session._submit_interactive_line("/diag size 1")
         session._submit_interactive_line("/diag off")
-        session._submit_interactive_line("/fhss role master")
+        session._submit_interactive_line("/freq-limit")
+        session._submit_interactive_line("/freq-limit off")
+        session._submit_interactive_line("/fhss ch")
+        session._submit_interactive_line("/fhss ch 4")
+        session._submit_interactive_line("/fhss range")
+        session._submit_interactive_line("/fhss range 475.125 482.875")
+        session._submit_interactive_line("/fhss range broken")
         session._submit_interactive_line("/fhss on")
 
         assert capsys.readouterr().out == (
             "/help\n/version\n/firmware\n"
             "/power\n/power 20\n/freq 480.355\n"
-            "/freq-oob on\n/sf 9\n/bw 31.25\n/config reset\n"
+            "/freq-limit on\n/sf 9\n/bw 31.25\n/config reset\n"
             "/heartbeat off\n/diag\n/diag size 100\n"
             "/diag size 1\n/diag off\n"
-            "/fhss role master\n/fhss on\n"
+            "/freq-limit\n/freq-limit off\n/fhss ch\n/fhss ch 4\n"
+            "/fhss range\n/fhss range 475.125 482.875\n/fhss range broken\n/fhss on\n"
         )
         assert sent == [
             "/help",
@@ -98,7 +105,7 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
             "/power",
             "/power 20",
             "/freq 480.355",
-            "/freq-oob on",
+            "/freq-limit on",
             "/sf 9",
             "/bw 31.25",
             "/config reset",
@@ -107,7 +114,13 @@ def test_chatter_local_commands_are_echoed_and_queued_uniformly(
             "/diag size 100",
             "/diag size 1",
             "/diag off",
-            "/fhss role master",
+            "/freq-limit",
+            "/freq-limit off",
+            "/fhss ch",
+            "/fhss ch 4",
+            "/fhss range",
+            "/fhss range 475.125 482.875",
+            "/fhss range broken",
             "/fhss on",
         ]
         assert session._presentation is not None

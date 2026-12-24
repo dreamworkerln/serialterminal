@@ -869,3 +869,14 @@ Chatter `/keeper` commands are echoed immediately as local node commands and do
 not occupy USER presentation slots. Read-only `/keeper` and `/keeper saved` remain
 non-disruptive controls during file transfer; setters/save/load use the existing
 mutation guard. Arguments and NVS success are validated by the node.
+
+
+### Частоты Chatter
+
+`/freq-limit on` (по умолчанию) ограничивает /freq и /fhss range границами модуля.
+`/freq-limit off` оставляет проверку непрерывной полосы радиочипа. Чтение без
+аргументов: `/freq-limit`, `/fhss range`, `/fhss ch`. Пример записи после /fhss off:
+`/fhss range 475.125 495.999` и `/fhss ch 4`. Единица частоты — МГц.
+Настройки сохраняет сама нода. При несовпадении коридоров обе ноды продолжают
+поиск, в терминале появляется `[SYS] FHSS range mismatch`. Для общего сеанса
+задать одинаковые границы и совместимые сетки на обеих нодах. См. [TODO_074](todos/TODO_074_CHATTER_FHSS_PLAN.md).

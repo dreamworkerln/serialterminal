@@ -48,9 +48,11 @@ Status: OPEN / P2; REVIEW_004/F008 = Chatter REVIEW_006/F008.
 Implementation/acceptance OPEN; validation gates перечислены в задаче.
 
 SPP F004 дополняет OPEN TODO_013. Windows FT1 F006 дополняет TODO_049;
-DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_074`.
+DEFERRED по решению оператора сохранён. Next new thematic TODO ID: `TODO_075`.
 
 ## DS-FHSS
+
+- [TODO_074 — Chatter: команды частотного плана](todos/TODO_074_CHATTER_FHSS_PLAN.md) — IMPLEMENTED. Проверка на двух нодах открыта совместно с Chatter TODO_070.
 
 Задача экспериментальной ветки. Выполняется параллельно с изменениями Chatter; приоритеты основных веток ведутся отдельно.
 

@@ -19,9 +19,9 @@ CHATTER_TEXT_COMMANDS = frozenset(
         "/radio validate config",
         "/power",
         "/freq",
-        "/freq-oob",
-        "/freq-oob on",
-        "/freq-oob off",
+        "/freq-limit",
+        "/freq-limit on",
+        "/freq-limit off",
         "/sf",
         "/bw",
         "/config",
@@ -78,7 +78,7 @@ def recognized_chatter_command(line: str) -> str | None:
         return candidate
     if candidate.startswith("/freq "):
         return candidate
-    if candidate.startswith("/freq-oob "):
+    if candidate.startswith("/freq-limit "):
         return candidate
     if candidate.startswith("/sf "):
         return candidate

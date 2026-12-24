@@ -66,7 +66,7 @@ _HUMAN_HELP_LINES = (
     "/version (/firmware alias) requests firmware provenance",
     "/power and /power N query/set persisted radio power",
     "/freq and /freq MHz query/set persisted frequency",
-    "/freq-oob and /freq-oob on|off control experimental frequency ranges",
+    "/freq-limit [on|off] applies module limits to /freq and FHSS",
     "/sf and /sf N query/set persisted spreading factor",
     "/bw and /bw kHz query/set persisted bandwidth",
     "/config and /config reset show/reset persisted settings",
@@ -74,7 +74,9 @@ _HUMAN_HELP_LINES = (
     "/keeper on|off and /keeper tx on|off change runtime resistor policy",
     "/keeper off-ms N and /keeper on-ms N set pause/pulse in milliseconds",
     "/keeper save|load|saved persist / apply saved / show saved settings",
-    "/fhss [on|off|role master|role slave] controls frequency hopping",
+    "/fhss [on|off] starts automatic rendezvous or stops hopping",
+    "/fhss range [LOW HIGH] show range or save channel bounds in MHz with FHSS off",
+    "/fhss ch [N] show acquisition cap or save it with FHSS off",
     "/heartbeat and /heartbeat on|off control runtime heartbeat",
     "/diag and /diag on|off control diagnostics; /diag size N uses N=16..255",
     "/bin BASE64 is the local BINARY USER command used by profile applications",
@@ -119,9 +121,10 @@ class ChatterProfile:
             command = recognized_chatter_command(action.text)
             return command in {
                 "/chat", "/tele", "/both", "/help", "/id", "/version", "/firmware",
-                "/config", "/power", "/freq", "/freq-oob", "/sf", "/bw",
+                "/config", "/power", "/freq", "/freq-limit", "/sf", "/bw",
                 "/keeper", "/keeper saved",
-                "/fhss", "/heartbeat", "/diag", "/errors", "/radio read config", "/radio validate config",
+                "/fhss", "/fhss ch", "/fhss range", "/heartbeat", "/diag", "/errors",
+                "/radio read config", "/radio validate config",
                 "/log", "/log modules", "/log saved", "/log ble-drops",
             }
         return False

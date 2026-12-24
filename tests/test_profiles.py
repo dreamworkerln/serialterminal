@@ -150,3 +150,11 @@ def test_keeper_readonly_actions_and_mutations_are_separate():
     for command in ("/keeper on", "/keeper off", "/keeper tx on", "/keeper tx off",
                     "/keeper off-ms 10000", "/keeper on-ms 1000", "/keeper save", "/keeper load"):
         assert not CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))
+
+
+def test_frequency_plan_queries_are_safe_during_transfer():
+    for command in ("/freq-limit", "/fhss ch", "/fhss range"):
+        assert CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))
+    for command in ("/freq-limit on", "/freq-limit off", "/fhss ch 1",
+                    "/fhss range 475 495", "/fhss on", "/fhss off", "/fhss range invalid"):
+        assert not CHATTER_PROFILE.human_action_is_non_disruptive(SendLine(command))

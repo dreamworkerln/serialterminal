@@ -15,13 +15,16 @@ def test_command_recognition_matches_firmware_boundary_trim():
     assert recognized_chatter_command("  /power 10  ") == "/power 10"
     assert recognized_chatter_command("/freq") == "/freq"
     assert recognized_chatter_command("/freq 480.355") == "/freq 480.355"
-    assert recognized_chatter_command("/freq-oob on") == "/freq-oob on"
-    assert recognized_chatter_command("/freq-oob off") == "/freq-oob off"
+    assert recognized_chatter_command("/freq-oob on") is None
+    assert recognized_chatter_command("/freq-limit") == "/freq-limit"
+    assert recognized_chatter_command("/freq-limit on") == "/freq-limit on"
+    assert recognized_chatter_command("/freq-limit off") == "/freq-limit off"
     assert recognized_chatter_command("/sf 9") == "/sf 9"
     assert recognized_chatter_command("/bw 31.25") == "/bw 31.25"
     assert recognized_chatter_command("/config") == "/config"
     assert recognized_chatter_command("/config reset") == "/config reset"
-    for command in ("/fhss", "/fhss on", "/fhss off", "/fhss role master", "/fhss role slave"):
+    for command in ("/fhss", "/fhss on", "/fhss off", "/fhss ch", "/fhss ch 4",
+                    "/fhss range", "/fhss range 475.125 482.875", "/fhss range bad"):
         assert recognized_chatter_command(command) == command
     assert recognized_chatter_command("/fhss-invalid") is None
     assert recognized_chatter_command("/heartbeat") == "/heartbeat"
