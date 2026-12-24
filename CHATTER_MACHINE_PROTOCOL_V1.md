@@ -34,7 +34,7 @@ no change to characteristic UUIDs. No new stream configuration in generic transp
 |3|SUBMIT|opaque radio USER bytes|
 |4|ACCEPTED|empty; reserved local admission, no RF claim|
 |5|TX_DONE|empty; first successful physical USER TX, no ACK claim|
-|6|LINK_OK|empty; matching existing radio ACK, no remote host/durability claim|
+|6|LINK_OK|empty; complete RF v5 SACK bitmap for the batch, no remote host/durability claim|
 |7|LINK_FAIL|empty; retry exhaustion/build failure; delivery may be unknown|
 |8|REJECTED|reason u8: 1 busy, 2 no credit, 3 stale epoch, 4 invalid, 5 unavailable|
 |9|RX|opaque radio USER bytes; request=0|
@@ -42,7 +42,7 @@ no change to characteristic UUIDs. No new stream configuration in generic transp
 |11|QUERY|empty; request names prior submission, returns its latest cached outcome|
 |12|CLOSE|empty; requires no outstanding submissions|
 |13|CLOSED|empty; releases machine owner after response is queued|
-|14|UNKNOWN|empty; no retained evidence for queried request; never safe replay proof|
+|14|UNKNOWN|empty; no cached proof or unsettled RF outcome after cancellation/session loss; never safe replay proof|
 |15|UNAVAILABLE|empty; radio-local recovery exhausted; operator recovery required|
 
 ## Identity, ownership, credits
@@ -61,10 +61,17 @@ creates a new epoch. USB has no reliable application-disconnect signal: a new no
 can rotate idle ownership on that USB source; outstanding work blocks rotation.
 
 Reserve one of exactly two real machine slots before ACCEPTED and before input queue
-admission. Credit is returned only when the corresponding radio logical USER settles
-LINK_OK/LINK_FAIL/UNAVAILABLE/cancelled UNKNOWN, including removal before RF. Physical
+admission. Credit is returned when the node retires the submission with
+LINK_OK, LINK_FAIL, UNAVAILABLE, UNKNOWN or post-admission REJECTED. Physical
 write and TX_DONE do not return credit. Human queue capacity does not create machine
 credit. Input queue rejection rolls back reservation and emits addressed REJECTED.
+Chatter can reject an admitted SUBMIT with REJECTED(BUSY) while acquiring,
+synchronizing or stopping FHSS. Local `/cancel` tests the first USER against
+the admission cutoff and can settle the whole active SACK batch as UNKNOWN. Return to acquisition can also invalidate
+queued work. The node frees those slots. For an active submission,
+[ChatterMachineClient](src/serialterminal/profiles/chatter/machine_client.py) treats REJECTED as
+send_rejected and retains UNKNOWN as local_tx_unsettled to prevent blind replay.
+
 A compact bounded cache retains the latest 16 request outcomes and payload identity
 for duplicate validation; duplicate SUBMIT never starts another RF operation. Old or
 conflicting IDs are rejected. QUERY is local only and is used after a lost outcome;
@@ -76,7 +83,9 @@ accepted unresolved ticket up to that processed request ID after a
 QUERY is absent/nonterminal, the bounded near-deadline QUERY remains available;
 normal delivered terminal outcomes require no QUERY.
 
-Host completes a ticket only on LINK_OK, or fails it on an addressed terminal result.
+An addressed LINK_OK completes the ticket successfully. LINK_FAIL, REJECTED
+and UNAVAILABLE fail it. UNKNOWN keeps the host ticket unresolved even if
+the firmware has released its credit.
 No blind retry after unknown write/lost outcome: QUERY with the same epoch/request is
 allowed; absent evidence reports unknown and suspends FT1. Reconnect/new epoch fails
 old tickets visibly. Old-epoch output cannot close a new request. Automatic controller

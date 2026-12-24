@@ -198,7 +198,7 @@ ManagedSession / Transport
 
 `BinaryUserTransport` exposes raw payload capacity, receive delivery and profile-owned
 `send_binary()` settlement. The profile defines its precise local/link proof; neither
-successful host write nor a node ACK proves remote host durability. It does not expose
+successful host write nor a radio SACK proves remote host durability. It does not expose
 filenames, compression, filesystem state or file progress.
 
 An optional `timing_budget_s(purpose)` capability supplies positive finite deadlines
@@ -263,7 +263,13 @@ depends on whole-file verification and publication. Both hosts select the same m
 through `SERIALTERMINAL_FT1_REPAIR_MODE`. See [the wire contract](FILE_TRANSFER.md#151-experimental-binary-multipart-repair).
 
 With Chatter RF v5, the firmware handles SACK for opaque USER frames on a fixed
-frequency and in confirmed S-FHSS sessions. Its bitmap indexes radio batch entries. FT1 repair ranges index file
+frequency and in confirmed S-FHSS sessions. The Chatter profile recognizes
+`/freq-limit`, `/fhss range` and `/fhss ch` in
+[command recognition](src/serialterminal/profiles/chatter/presentation.py).
+The [profile](src/serialterminal/profiles/chatter/profile.py) classifies these as
+non-disruptive queries during a transfer when called without arguments.
+Setters remain disruptive. The node owns validation and persistence.
+The SACK bitmap indexes radio batch entries. FT1 repair ranges index file
 chunks and are assembled entirely on the host.
 
 `ManagedSession` remains unaware of FT1. Its generic per-TX outcome wait and

@@ -2,7 +2,7 @@
 
 ## Current recursive coordinator extension
 
-The experimental branch dev_tui_exp_recursive_missing uses FT1 v3. Both endpoints
+The recursive file-transfer coordinator uses FT1 v3. Both endpoints
 must run it; v1/v2 wire interoperability is not required. FILE_TRANSFER.md sections9..16
 specify expanded META/END and the hash-verified full missing-list service files.
 DATA and RESUME cursor shapes remain unchanged. Durable ROOT storage, source/wire
@@ -581,7 +581,7 @@ resume cursor, final hash and result for those runs.
 The experimental working tree composes one FT1 coordinator with bounded outbox,
 RX and control queues. The full isolated-cache host suite passed 543 tests.
 Protected local framing is defined in `CHATTER_MACHINE_PROTOCOL_V1.md` and negotiated
-by the Chatter profile. LINK_OK proves the existing peer-node ACK, not remote storage.
+by the Chatter profile. LINK_OK confirms the RF v5 batch via SACK. Resume still requires file-level evidence.
 Physical four-path/reconnect/reset/resume/performance gates remain separate.
 
 On reconnect an idle receiver reopens its machine RX automatically. Outstanding old

@@ -25,13 +25,37 @@ M1 tickets ограничен оставшимся временем допуще
 
 Это верхние сроки ожидания, не задержки: LINK_OK, RESULT, RESUME и notifications будят немедленно. ST не создаёт новых RF retry. Непрерывный посторонний RF traffic может удерживать firmware channel busy дольше модели; finite host deadline тогда даёт явный fail/unknown, а не доказанную потерю пакета. В этой ревизии не добавлен отдельный RF scheduler.
 
+Фиксированная частота, 243 байта USER, LDRO в примерах по длительности
+символа. Значения рассчитаны через [RadioTiming](src/serialterminal/profiles/chatter/radio_timing.py).
+В `binary` и `drain` каждый из двух слотов резервирует до 96 с на
+`OUTPUT_BUSY`. В `control` и `resume` четыре слота без этой добавки.
+При активном S-FHSS к одной транзакции прибавляется
+`(1 + attempts²) × 3 × dwell_us / 1_000_000` секунд.
+
+При промахе кэша `RadioTimingReader` сопоставляет `/config` и `/radio read config`.
+Строка `CFG FHSS` сообщает `off`, `acquiring` или `hopping`. При поиске
+возвращается `radio_fhss_acquiring`. Для прыжков требуется положительный
+`dwell_us`, для фиксированной частоты — ноль. Если строки нет, профиль
+использует совместимый режим фиксированной частоты. Изменение состояния
+сбрасывает кэш для следующего чтения.
+
+Пример для длительности прыжка 100 мс и пяти попыток: запас одной
+транзакции растёт на 7.8 с, `binary` — на 15.6 с, `control` — на 31.2 с.
+Это подстановка в формулу, а не измеренная длительность прыжка.
+
 | PHY, CR4/5, preamble8, explicit, CRC, attempts5 | ToA255 | Binary bound | Control/RESUME bound |
 |---|---:|---:|---:|
-| SF7 BW500 | 0.100 s | 11.313024 s | 17.626048 s |
-| SF12 BW500 | 1.928 s | 101.858768 s | 198.717536 s |
-| SF12 BW7.8 | >100 s | >3600 s | >3600 s |
+| SF7 BW500 | 0.100 s | 203.264000 s | 17.528000 s |
+| SF12 BW500 | 1.928 s | 330.119000 s | 271.238000 s |
+| SF12 BW7.8 | 144.542 s | 9349.496576 s | 18309.993151 s |
 
 Удалены общий default 3600 s и sweep cap 3600 s. ROOT/child не имеют общего часового срока; unanswered control ограничен 3 replay, каждый child — собственным budget, глубина — 8, отсутствие прогресса — 3 завершённых цикла. Generic opaque transport без timing capability сохраняет application fallback (30 s control, 1 s resume, 10 s drain, 120 s idle); это не физическая оценка LoRa. Host discovery/connect/write/poll/fsync/TTL constants сохранены по назначениям ниже.
+
+## Реестр исходной ревизии
+
+Строки с номерами относятся к снимку ревизии. Для действующих расчётов
+профиля используйте функции выше. Номера строк в таблице не являются
+стабильными идентификаторами после изменений исходников.
 
 | Файл:строка | Константа / параметр / ожидание | До | После / действующая policy | ToA | Назначение и решение |
 |---|---|---|---|---|---|
@@ -128,12 +152,13 @@ M1 tickets ограничен оставшимся временем допуще
 | src/serialterminal/profiles/chatter/machine_client.py:378 | `self.start_thread.join.timeout` | 0.5 | 0.5 | нет | Ожидание завершения host worker при закрытии; не доказательство RF settlement. |
 | src/serialterminal/profiles/chatter/machine_client.py:397 | `close: self.start_thread.join` | дополнено при ревизии | 0.5 | нет | Локальный poll/worker wait: ограничивает проверку отмены и shutdown; не pacing DATA. Физическое ожидание ограничено внешним deadline. |
 | src/serialterminal/profiles/chatter/presentation.py:40 | `: ''.join` | дополнено при ревизии | (chr(value) for value in range(33)) | нет | Локальный poll/worker wait: ограничивает проверку отмены и shutdown; не pacing DATA. Физическое ожидание ограничено внешним deadline. |
-| src/serialterminal/profiles/chatter/radio_timing.py | `ACK_RESPONSE_GUARD_S` | новая модель или дополнение | ceil(640 × 2 × 10 × 1000 / 115200)/1000 + 0.004 = 0.116 s | да | Firmware UART flush и RX/main-loop poll, выражено по baud и числу bytes. Firmware UART flush и RX/main-loop poll, выражено по baud и числу bytes. |
+| src/serialterminal/profiles/chatter/radio_timing.py | `sack_response_window_s()` | ACK guard | ToA(SACK) + ceil(max(10% × ToA пары, 4 мс), мс) + преамбула + 2 мс | да | Окно после запроса маски. |
+| src/serialterminal/profiles/chatter/radio_timing.py | `SACK_OUTPUT_WAIT_S` | — | 96 с на слот | нет | Ожидание handoff при занятом выводе. |
 | src/serialterminal/profiles/chatter/radio_timing.py | `LOCAL_COMMAND_TIMEOUT_S` | новая модель или дополнение | 5 s | нет | Локальная metadata команда USB/BLE, без LoRa roundtrip. |
 | src/serialterminal/profiles/chatter/radio_timing.py | `TX_TIMEOUT_TOA_FACTOR` | новая модель или дополнение | 1.5 | да | Firmware TxDone watchdog: множитель ToA, не фиксированное время. Firmware TxDone watchdog: множитель ToA, не фиксированное время. |
-| src/serialterminal/profiles/chatter/radio_timing.py | `backoff` | новая модель или дополнение | Σ[ceil(0.5 × Tuser × 2^min(i,2), ms) + ceil(Tuser × 2^min(i,2), ms)] | да | Firmware min backoff + максимальный jitter каждого retry. Firmware min backoff + максимальный jitter каждого retry. |
+| src/serialterminal/profiles/chatter/radio_timing.py | `transaction_s()` | DATA backoff | Для A попыток: A × (2 × 1.5 × ToA(DATA) + A × (3.5 × ToA(SACK_REQ) + окно ответа)) + ожидание прыжков | да | Включает повтор запроса и отдельный бюджет раундов DATA. |
 | src/serialterminal/profiles/chatter/radio_timing.py:158 | `get: self.condition.wait` | дополнено при ревизии | min(remaining, 0.1) | нет | Локальный poll/worker wait: ограничивает проверку отмены и shutdown; не pacing DATA. Физическое ожидание ограничено внешним deadline. |
-| src/serialterminal/profiles/chatter/sweep.py:76 | `_CANCEL_SETTLEMENT_TIMEOUT_S` | 5.0 | удалено; single-TX watchdog + ACK + guard + local command budget | да | Срок хранения durable state, не срок передачи. Заменено в ChatterProfile на opaque ToA/SACK/retry budget; generic core не знает PHY. |
+| src/serialterminal/profiles/chatter/sweep.py:76 | `_CANCEL_SETTLEMENT_TIMEOUT_S` | 5.0 | удалено; single-TX watchdog + SACK response window + local command budget | да | Срок хранения durable state, не срок передачи. Заменено в ChatterProfile на opaque ToA/SACK/retry budget; generic core не знает PHY. |
 | src/serialterminal/profiles/chatter/sweep.py:268 | `phase_timeout_s: 90.0 + RadioTiming(12, 7800, coding_rate=8).budget_s('cancel')` | дополнено при ревизии | 90.0 + RadioTiming(12, 7800, coding_rate=8).budget_s('cancel') | да | Sweep prepare/cleanup: host base + ToA текущего TX cancel; sample settlement: два firmware slot с retry. Apply/verify/start: host commands без RF. Sweep prepare/cleanup: host base + ToA текущего TX cancel; sample settlement: два firmware slot с retry. Apply/verify/start: host commands без RF. |
 | src/serialterminal/profiles/chatter/sweep.py:270 | `phase_timeout_s: 45.0` | дополнено при ревизии | 45.0 | нет | Sweep prepare/cleanup: host base + ToA текущего TX cancel; sample settlement: два firmware slot с retry. Apply/verify/start: host commands без RF. |
 | src/serialterminal/profiles/chatter/sweep.py:272 | `phase_timeout_s: 20.0` | дополнено при ревизии | 20.0 | нет | Sweep prepare/cleanup: host base + ToA текущего TX cancel; sample settlement: два firmware slot с retry. Apply/verify/start: host commands без RF. |

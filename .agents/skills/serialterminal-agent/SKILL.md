@@ -181,7 +181,7 @@ Controller adapter может читать protocol lines, чтобы опред
 ## File transfer
 
 Chatter profile сам согласует защищённый `/m1` interface: CRC, epoch/request, window=2,
-LINK_OK по existing RF ACK. ACCEPTED/TX_DONE не означают delivery. Это profile-owned
+LINK_OK по полной маске SACK батча RF v5. ACCEPTED/TX_DONE не означают delivery. Это profile-owned
 деталь, агент продолжает использовать только high-level file API. Machine path не
 зависит от human output mode; legacy `/bin` выбирается только после явного отказа
 старой прошивки. Silence/UNKNOWN не разрешают fallback или blind replay. Для forensic

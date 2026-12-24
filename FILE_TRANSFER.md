@@ -11,11 +11,11 @@ It explains both sides of the boundary:
 
 ## Current protected local interface and legacy scope
 
-The experimental Chatter profile now uses CRC-protected `/m1` framing, local node
-`epoch/request`, two real outstanding machine slots and typed LINK_OK on the existing
-matching radio ACK. The exact local contract is
+The bundled Chatter profile uses CRC-protected `/m1` framing, local node
+`epoch/request`, two outstanding machine slots and typed outcomes.
+On RF v5, LINK_OK requires a complete batch SACK bitmap. The exact local contract is
 [CHATTER_MACHINE_PROTOCOL_V1.md](CHATTER_MACHINE_PROTOCOL_V1.md); its codec/client
-live in `profiles/chatter/machine_codec.py` and `machine_client.py`.
+live in [machine_codec.py](src/serialterminal/profiles/chatter/machine_codec.py) and [machine_client.py](src/serialterminal/profiles/chatter/machine_client.py).
 An idle receiver restores this channel after reconnect without a new file-send command.
 Pending old tickets are never reported successful by a new epoch; the old host writes
 must settle, and reset/new WELCOME epoch proof permits FT1's idempotent recovery.
@@ -45,16 +45,10 @@ durable publishing manifests. A second file receives a distinct name, e.g.
 `file (1).bin`; exclusive hard-link publication protects even an already occupied
 name. The publishing destination remains stable across restart.
 
-The current experimental implementation lives on `dev_tui_exp_recursive_missing`.
-The completed stage8 baseline remains on `dev_tui`. The authoritative firmware
-transport contract is maintained in:
-
-```text
-lora-sack-protocol
-branch: dev_chat_binary
-file:   chatter/ARCHITECTURE.md
-section: "Binary USER application and file-transfer boundary"
-```
+For the bundled Chatter profile, see the local [machine protocol](CHATTER_MACHINE_PROTOCOL_V1.md)
+and [timing model](TIMING_AUDIT.md). The matching Chatter firmware documents
+the application boundary in `chatter/architecture/host-boundary.md` and the
+radio layout in `chatter/architecture/radio-protocol.md`.
 
 Exact FT1 byte encoding is implemented in:
 
@@ -257,7 +251,7 @@ sender firmware emits:
 > [BINARY] <BASE64>
 ```
 
-The current `ChatterBinaryUserAdapter.send_binary()` waits for the exact matching
+The legacy `ChatterBinaryUserAdapter.send_binary()` waits for the exact matching
 local presentation. This is a **controller-local submission/backpressure signal**.
 The wait is bounded independently from the much longer FT1 remote RESULT timeout.
 
@@ -307,7 +301,7 @@ use DELIVERY telemetry as chunk truth
 
 The operator-selected output mode belongs to the operator.
 
-Current Chatter BINARY presentation is on the CHAT human stream. Before the first
+Legacy Chatter BINARY presentation is on the CHAT human stream. Before the first
 BINARY send of a connection/controller epoch, an unknown mode is queried read-only
 through `/help` and its `[SYS] current=...` response. SerialTerminal never sends
 `/chat`, `/tele` or `/both` for this preflight. TELEMETRY-only mode therefore fails
@@ -329,6 +323,14 @@ todos/TODO_030_CHATTER_FT1_NO_TELEMETRY.md
 ---
 
 ## 5. Chatter RF BINARY USER format
+
+On RF v5, a BINARY USER carries 1–243 opaque bytes after a 12-byte header.
+The receiver reports DATA indices for the sender session and batch.
+SACK_REQ occupies 15 bytes and SACK occupies 20 bytes including headers.
+A full bitmap confirms the batch to the sender. FT1 chunk indices belong
+to the host payload and play no role in RF matching.
+
+### Legacy RF v3 example
 
 Chatter protocol v3 uses a 12-byte common RF header:
 
@@ -385,7 +387,14 @@ if the response is lost, and selectively resends unconfirmed USER frames.
 Firmware outcomes do not establish FT1 file completeness. The Chatter host
 profile accounts for SACK retries and the reported hop duration in its deadlines.
 
-The following stop-and-wait timings describe the legacy firmware:
+The active Chatter profile allows two pending machine submissions. A lost
+SACK triggers another SACK_REQ. A partial bitmap schedules the missing indices.
+With OUTPUT_BUSY the node waits for the peer output worker, subject to its
+own budget. In S-FHSS, the node also accounts for the remaining usable hop
+time before starting an exchange. See [timing](TIMING_AUDIT.md) and
+[host ticket handling](CHATTER_MACHINE_PROTOCOL_V1.md).
+
+### Legacy stop-and-wait timings
 
 Legacy firmware bounds:
 
@@ -763,7 +772,7 @@ After META, the receiver creates a hidden temporary wire file and tracks receive
 chunk indexes. Incomplete incoming state also has a bounded inactivity lifetime:
 current META/DATA/END activity refreshes the deadline. With Chatter the inactivity
 budget is `(max_control_replays + 1) * control_budget + drain_budget`, derived from
-verified PHY and firmware ACK/retry timing. On expiry the receiver fails that transfer with `remote_sender_timeout`, removes
+verified PHY and firmware SACK/retry timing. On expiry the receiver fails that transfer with `remote_sender_timeout`, removes
 the active runtime state and releases the one-transfer session lease. Usable partial
 bytes and durable received ranges remain eligible for explicit resume. Parent idle
 checks are paused while a child transfer is active.
@@ -908,7 +917,7 @@ the firmware side and FT1 repair on the host side.
 | Failure/loss | Who repairs it? | Mechanism |
 | --- | --- | --- |
 | One LoRa USER attempt is not received | Sender firmware | Same reliable USER is retried automatically |
-| RF ACK is lost | Sender + receiver firmware | Sender retries same USER; receiver recognizes DUPLICATE, re-ACKs, suppresses duplicate host presentation |
+| RF v5 SACK is lost | Sender + receiver firmware | Sender repeats SACK_REQ and uses the returned bitmap to select missing DATA for retransmission |
 | All firmware attempts for one DATA fail | Receiver ST + sender ST | END exposes missing chunk; MISSING asks peer ST to resend that DATA |
 | Receiver firmware got USER but receiver host missed local USB/BLE presentation | Receiver ST + sender ST | Firmware ACK is insufficient; END/MISSING repairs the host-visible hole |
 | Sender local USB/BLE write becomes ambiguous/disconnects | Sender ST | Bounded replay of the same idempotent FT1 message |
@@ -1434,7 +1443,7 @@ Receiving/sending all DATA bytes is not 100%.
 
 ## 31. Reconnect boundary
 
-FT1 v1 supports temporary local Serial/BLE/SPP reconnect repair while the same
+FT1 v3 supports temporary local Serial/BLE/SPP reconnect repair while the same
 SerialTerminal process and transfer state remain alive.
 
 It relies on stable application identity:
@@ -1470,13 +1479,14 @@ Current implementation defaults relevant to file transfer:
 ```text
 Chatter BINARY USER payload capacity     243 bytes
 FT1 full DATA file payload               227 bytes
-firmware reliable USER max attempts      5
+RF v5 SACK limits                        5 DATA rounds, 5 request attempts per round
+RF v5 batch capacity                     32 indices, 2 outstanding machine submissions
 firmware reliable USER queue depth       8
 FT1 no-progress repair cycles            3 per file
 FT1 maximum service depth                8
 FT1 ROOT missing-percent threshold       30%; service files exempt
 FT1 local-message replays                4
-Chatter machine send deadline             2 * radio transaction + local guard
+Chatter machine send deadline             2 * (radio transaction + 96 s output budget) + 5 s
 Chatter output-mode query timeout         5 s
 Chatter controller READY timeout          15 s host startup + boot self-test ToA
 FT1 incoming inactivity timeout           4 * control budget + drain
@@ -1485,9 +1495,9 @@ FT1 maximum control replays              3
 FT1 overall remote-result timeout        none in recursive coordinator
 FT1 missing list capacity                multi-DATA internal file, uint32 ranges
 simultaneous active FT1 transfers/session 1
-MISSING pagination                       none
+MISSING representation                   recursive missing-list file by default, optional multipart
 persistent process-restart resume        explicit file_send_start + journals/manifests
-LoRa SACK dependency                     none
+FT1 access to the RF SACK bitmap         none (the profile consumes machine outcomes)
 ```
 
 Physical timing formulas and reviewed host-only limits are documented in
@@ -1552,7 +1562,7 @@ firmware ACK == file chunk persisted
 
 It is false by architecture.
 
-Do not add a second per-DATA FT1 ACK. FT1 v1 uses END/MISSING/RESULT.
+Do not add a second per-DATA FT1 ACK. FT1 v3 uses END, repair and RESULT.
 
 ---
 
@@ -1572,10 +1582,10 @@ Before accepting a file-transfer implementation, verify all of the following:
 - [ ] BINARY payload capacity is taken from `BinaryUserTransport`, currently 243 bytes
       for Chatter;
 - [ ] full current DATA capacity is 227 wire/file bytes;
-- [ ] base64 exists only on local host<->firmware text boundary;
+- [ ] local /m1 base64 framing is removed before RF transmission;
 - [ ] firmware radio retry is allowed to remain transparent to FT1;
-- [ ] firmware retries reuse the same USER identity;
-- [ ] firmware DUPLICATE is re-ACKed but not re-presented to host;
+- [ ] firmware selective retries keep the same RF batch and DATA index;
+- [ ] a repeated request for the cached RF batch receives its bitmap without another host presentation;
 - [ ] receiver stores DATA by `transfer_id + chunk_index`;
 - [ ] identical DATA duplicate is idempotent;
 - [ ] conflicting DATA duplicate fails;
@@ -1586,7 +1596,7 @@ Before accepting a file-transfer implementation, verify all of the following:
 - [ ] repaired DATA is followed by END again;
 - [ ] META and END are idempotent;
 - [ ] missing MISSING/RESULT can be recovered through bounded control replay;
-- [ ] MISSING pagination is not invented in FT1 v1;
+- [ ] recursive missing lists and experimental multipart repair use the selected FT1 v3 mode;
 - [ ] `repair_too_large` is handled explicitly;
 - [ ] compressed wire stream is used only when smaller;
 - [ ] wire SHA-256 and final original SHA-256 are both verified;
@@ -1603,7 +1613,7 @@ The complete design can be summarized as:
 ```text
 Firmware:
     reliably move one opaque BINARY USER between nodes
-    with ACK/retry/dedup.
+    with RF v5 batch SACK, selective retry and duplicate suppression.
 
 SerialTerminal FT1:
     reliably turn many opaque BINARY USER messages into one verified file.

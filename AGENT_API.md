@@ -525,7 +525,11 @@ readback for RF admission fails with `radio_timing_unavailable`
 (or `local_controller_reset`) before RF submission. Deadlines cover LoRa ToA,
 SACK request and response, bounded retries and both machine slots. When
 `CFG FHSS` reports a confirmed session, the profile uses its hop duration.
-During acquisition, new RF submissions fail with `radio_fhss_acquiring`.
+When readback shows acquisition, new RF submissions fail with
+`radio_fhss_acquiring`. A node already switching modes may instead
+reject an admitted submission (`send_rejected`). If its outcome becomes
+UNKNOWN on session loss, the host reports `local_tx_unsettled` and blocks
+blind replay. See the [machine contract](CHATTER_MACHINE_PROTOCOL_V1.md).
 Accepted FT1 operations can use the last verified timing for control and idle
 deadlines while the nodes meet again. These budgets add no pacing or host RF
 retransmission.
@@ -675,8 +679,9 @@ Owned pipeline cleanup/drain still runs; an ambiguous drain retains the lease an
 a secondary cleanup error does not replace the original remote failure. A backend
 that ignores the supplied stop signal keeps its own blocking-call limitation.
 There is no overall3600 s deadline or fixed8-cycle repair cap in this coordinator.
-Unanswered idle control remains bounded by interval/max_control_replays. No per-DATA
-FT1 ACK, midstream watchdog, PHY retries or LoRa SACK is implemented.
+Unanswered idle control remains bounded by interval/max_control_replays. The FT1 coordinator has no per-DATA file ACK, midstream watchdog or PHY retry
+loop. Chatter firmware owns RF v5 SACK. The Chatter profile accounts for
+the firmware budget when setting deadlines.
 
 Explicit file_send_start with unchanged source reuses a matching resumable ROOT
 journal/ID. Remote wire/original hash, decompression, invalid_chunk quarantine and
