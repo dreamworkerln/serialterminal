@@ -13,7 +13,7 @@ It explains both sides of the boundary:
 
 The bundled Chatter profile uses CRC-protected `/m1` framing, local node
 `epoch/request`, two outstanding machine slots and typed outcomes.
-On RF v5, LINK_OK requires a complete batch SACK bitmap. The exact local contract is
+On RF v6, LINK_OK requires a complete batch SACK bitmap. The exact local contract is
 [CHATTER_MACHINE_PROTOCOL_V1.md](CHATTER_MACHINE_PROTOCOL_V1.md); its codec/client
 live in [machine_codec.py](src/serialterminal/profiles/chatter/machine_codec.py) and [machine_client.py](src/serialterminal/profiles/chatter/machine_client.py).
 An idle receiver restores this channel after reconnect without a new file-send command.
@@ -121,7 +121,7 @@ There are therefore **two separate reliability layers**:
 Layer 1: firmware reliable USER
     opaque BINARY USER frames
     -> RF delivery and bounded retry
-    -> on Chatter RF v5: DATA batch, SACK_REQ and SACK on fixed frequency or S-FHSS
+    -> on Chatter RF v6: DATA batch, SACK_REQ and SACK on fixed frequency or S-FHSS
 
 Layer 2: FT1 file completeness
     META
@@ -147,7 +147,7 @@ The Chatter firmware owns only:
 opaque BINARY USER bytes
 12-byte Chatter RF header
 RF transmit/receive
-RF delivery matching (SACK batch bitmap on RF v5)
+RF delivery matching (SACK batch bitmap on RF v6)
 bounded USER retry/backoff
 receiver USER deduplication
 /bin base64 decode on the local terminal boundary
@@ -324,9 +324,9 @@ todos/TODO_030_CHATTER_FT1_NO_TELEMETRY.md
 
 ## 5. Chatter RF BINARY USER format
 
-On RF v5, a BINARY USER carries 1–243 opaque bytes after a 12-byte header.
+On RF v6, a BINARY USER carries 1–243 opaque bytes after a 12-byte header.
 The receiver reports DATA indices for the sender session and batch.
-SACK_REQ occupies 15 bytes and SACK occupies 20 bytes including headers.
+SACK_REQ occupies 17 bytes and SACK occupies 22 bytes including headers and TX16.
 A full bitmap confirms the batch to the sender. FT1 chunk indices belong
 to the host payload and play no role in RF matching.
 
@@ -381,7 +381,7 @@ The ACK does not know or carry an FT1 `chunk_index`.
 
 ## 6. Firmware reliable USER retry
 
-RF v5 uses SACK on fixed frequency and in confirmed S-FHSS sessions. The
+RF v6 uses SACK on fixed frequency and in confirmed S-FHSS sessions. The
 firmware sends an opaque USER batch, requests its bitmap, retries the request
 if the response is lost, and selectively resends unconfirmed USER frames.
 Firmware outcomes do not establish FT1 file completeness. The Chatter host
@@ -911,13 +911,13 @@ Drain/ownership ambiguity retains the lease and requires session closure.
 
 ## 17. Firmware retry vs FT1 repair: decision table
 
-The ACK examples refer to legacy DATA/ACK. RF v5/SACK also keeps radio retries on
+The ACK examples refer to legacy DATA/ACK. RF v6/SACK also keeps radio retries on
 the firmware side and FT1 repair on the host side.
 
 | Failure/loss | Who repairs it? | Mechanism |
 | --- | --- | --- |
 | One LoRa USER attempt is not received | Sender firmware | Same reliable USER is retried automatically |
-| RF v5 SACK is lost | Sender + receiver firmware | Sender repeats SACK_REQ and uses the returned bitmap to select missing DATA for retransmission |
+| RF v6 SACK is lost | Sender + receiver firmware | Sender repeats SACK_REQ and uses the returned bitmap to select missing DATA for retransmission |
 | All firmware attempts for one DATA fail | Receiver ST + sender ST | END exposes missing chunk; MISSING asks peer ST to resend that DATA |
 | Receiver firmware got USER but receiver host missed local USB/BLE presentation | Receiver ST + sender ST | Firmware ACK is insufficient; END/MISSING repairs the host-visible hole |
 | Sender local USB/BLE write becomes ambiguous/disconnects | Sender ST | Bounded replay of the same idempotent FT1 message |
@@ -1150,13 +1150,13 @@ sender completed
 
 There is no FT1 ACK after every DATA.
 
-The underlying firmware handles radio delivery and retry transparently. On RF v5 it acknowledges batches through SACK.
+The underlying firmware handles radio delivery and retry transparently. On RF v6 it acknowledges batches through SACK.
 
 ---
 
 ## 24. Transfer with a missing chunk
 
-Legacy DATA/ACK example in which firmware-level delivery fails for FT1 DATA chunk 7. The same FT1 hole can occur under RF v5/SACK.
+Legacy DATA/ACK example in which firmware-level delivery fails for FT1 DATA chunk 7. The same FT1 hole can occur under RF v6/SACK.
 
 ```text
 Sender ST                         Receiver ST
@@ -1237,7 +1237,7 @@ This is why a firmware ACK cannot replace FT1 MISSING.
 ## 26. Queueing and backpressure
 
 The protected Chatter `/m1` adapter settles BINARY USER through request-correlated
-`LINK_OK` or a terminal failure. With RF v5 those outcomes use the firmware SACK
+`LINK_OK` or a terminal failure. With RF v6 those outcomes use the firmware SACK
 contract. The explicit legacy adapter uses exact local `> [BINARY]` presentation
 after first TxDone as its settlement signal.
 
@@ -1479,8 +1479,8 @@ Current implementation defaults relevant to file transfer:
 ```text
 Chatter BINARY USER payload capacity     243 bytes
 FT1 full DATA file payload               227 bytes
-RF v5 SACK limits                        5 DATA rounds, 5 request attempts per round
-RF v5 batch capacity                     32 indices, 2 outstanding machine submissions
+RF v6 SACK limits                        5 DATA rounds, 5 request attempts per round
+RF v6 batch capacity                     32 indices, 2 outstanding machine submissions
 firmware reliable USER queue depth       8
 FT1 no-progress repair cycles            3 per file
 FT1 maximum service depth                8
@@ -1613,7 +1613,7 @@ The complete design can be summarized as:
 ```text
 Firmware:
     reliably move one opaque BINARY USER between nodes
-    with RF v5 batch SACK, selective retry and duplicate suppression.
+    with RF v6 batch SACK, selective retry and duplicate suppression.
 
 SerialTerminal FT1:
     reliably turn many opaque BINARY USER messages into one verified file.

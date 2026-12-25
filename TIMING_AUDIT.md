@@ -4,9 +4,9 @@
 
 Физические deadlines принадлежат ChatterProfile. Generic FT1 получает optional `timing_budget_s(control/resume/drain)` и не импортирует LoRa. Профиль читает `/config` и реальные SPI registers через `/radio read config`; cache привязан к connection generation, controller epoch и configuration revision. При local boot последний проверенный PHY оценивает control/idle deadline уже принятого файла, но не даёт RF admission: новая отправка требует READY и fresh readback. После SAVED/repair старый PHY не используется даже для boot deadline. Нет достоверного readback — нет RF submission, ошибка `radio_timing_unavailable`. Явные caller deadlines сохраняются.
 
-Расчёт следует SX127x/RadioLib и retry policy RF v5. Tss = 2^SF / BW.
+Расчёт следует SX127x/RadioLib и retry policy RF v6. Tss = 2^SF / BW.
 LDRO, CR и преамбула берутся из readback. PL включает 12 байт radio header.
-SACK_REQ занимает 15 байт, SACK — 20. Окно ответа учитывает ToA ответа,
+SACK_REQ занимает 17 байт, SACK — 22 (включая TX16). Окно ответа учитывает ToA ответа,
 преамбулу, разворот и бюджет обслуживания.
 
 Для дедлайна SACK учитываются два возможных DATA в очереди /m1, отдельные

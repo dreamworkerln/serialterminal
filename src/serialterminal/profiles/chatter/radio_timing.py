@@ -10,10 +10,10 @@ from ...file_transfer.transport import BinaryUserCancelled, BinaryUserError
 from .controller_lifecycle import parse_controller_lifecycle_line
 
 
-# Размеры RF v5, окно SACK и пределы попыток соответствуют Chatter.
+# Размеры RF v6 с TX16, окно SACK и пределы попыток соответствуют Chatter.
 FRAME_HEADER_BYTES = 12
-SACK_REQUEST_BYTES = 15
-SACK_RESPONSE_BYTES = 20
+SACK_REQUEST_BYTES = 17
+SACK_RESPONSE_BYTES = 22
 MAX_FRAME_BYTES = 255
 MAX_ATTEMPTS = 5
 # Доля суммарного ToA запроса и ответа. Нижняя граница покрывает опрос RX и main loop

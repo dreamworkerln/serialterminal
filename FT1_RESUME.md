@@ -53,7 +53,7 @@ FT1 application recovery
     file identity, chunks, durable partial state, resume cursor, MISSING, RESULT
 ```
 
-The firmware transports opaque BINARY USER payloads. RF v5/SACK acknowledges
+The firmware transports opaque BINARY USER payloads. RF v6/SACK acknowledges
 radio batch entries on fixed frequency and in confirmed S-FHSS sessions. File
 offsets, transfer IDs, received
 chunks and resume cursors belong to the host-to-host FT1 protocol.
@@ -581,7 +581,7 @@ resume cursor, final hash and result for those runs.
 The experimental working tree composes one FT1 coordinator with bounded outbox,
 RX and control queues. The full isolated-cache host suite passed 543 tests.
 Protected local framing is defined in `CHATTER_MACHINE_PROTOCOL_V1.md` and negotiated
-by the Chatter profile. LINK_OK confirms the RF v5 batch via SACK. Resume still requires file-level evidence.
+by the Chatter profile. LINK_OK confirms the RF v6 batch via SACK. Resume still requires file-level evidence.
 Physical four-path/reconnect/reset/resume/performance gates remain separate.
 
 On reconnect an idle receiver reopens its machine RX automatically. Outstanding old

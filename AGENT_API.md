@@ -478,7 +478,7 @@ A WELCOME selects machine mode; only an explicit old-firmware command rejection
 selects legacy `/bin` compatibility. Silence is `machine_negotiation_timeout`.
 The [shared contract](CHATTER_MACHINE_PROTOCOL_V1.md) defines CRC, epoch/request
 identity, two outstanding slots and the cached local QUERY recovery path.
-ACCEPTED and TX_DONE do not settle a machine send. In RF v5, LINK_OK requires
+ACCEPTED and TX_DONE do not settle a machine send. In RF v6, LINK_OK requires
 the matching radio SACK for the completed batch. It still does not prove remote
 ST storage. Human DELIVERY
 telemetry never drives FT1. UNKNOWN/unsettled outcomes block new submissions.
@@ -680,7 +680,7 @@ a secondary cleanup error does not replace the original remote failure. A backen
 that ignores the supplied stop signal keeps its own blocking-call limitation.
 There is no overall3600 s deadline or fixed8-cycle repair cap in this coordinator.
 Unanswered idle control remains bounded by interval/max_control_replays. The FT1 coordinator has no per-DATA file ACK, midstream watchdog or PHY retry
-loop. Chatter firmware owns RF v5 SACK. The Chatter profile accounts for
+loop. Chatter firmware owns RF v6 SACK. The Chatter profile accounts for
 the firmware budget when setting deadlines.
 
 Explicit file_send_start with unchanged source reuses a matching resumable ROOT

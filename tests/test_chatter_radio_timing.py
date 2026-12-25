@@ -4,7 +4,7 @@ from serialterminal.file_transfer import FileTransferManager, DataMessage
 from serialterminal.file_transfer.transport import BinarySendReceipt, BinaryUserError
 from serialterminal.profiles.chatter.machine_client import ChatterMachineClient
 from serialterminal.profiles.chatter.machine_codec import Frame, Kind, decode, encode
-from serialterminal.profiles.chatter.radio_timing import RadioTiming
+from serialterminal.profiles.chatter.radio_timing import RadioTiming, SACK_REQUEST_BYTES, SACK_RESPONSE_BYTES
 from serialterminal.profiles.chatter.sweep import _lora_toa_s
 
 
@@ -25,6 +25,17 @@ def test_budget_follows_phy_retry_and_header_settings():
     assert RadioTiming(12,500000,attempts=1).transaction_s() < slow.transaction_s()
     assert RadioTiming(12,125000,ldro=True).toa_s(255) > RadioTiming(12,125000,ldro=False).toa_s(255)
     assert RadioTiming(9,125000,coding_rate=8,preamble=12).toa_s(255) > RadioTiming(9,125000).toa_s(255)
+
+
+def test_rf_v6_tx16_lengths_and_airtime():
+    # SF7/BW500 скрывает изменение длины ответа из-за границ блока кодирования.
+    assert (SACK_REQUEST_BYTES, SACK_RESPONSE_BYTES) == (17, 22)
+    fast = RadioTiming(7, 500000)
+    assert (fast._toa_us(17), fast._toa_us(22)) == (12864, 14144)
+    assert RadioTiming(7, 500000, attempts=1).transaction_s() == pytest.approx(0.36878)
+    medium = RadioTiming(9, 125000)
+    assert medium.sack_response_window_s() == pytest.approx(0.296)
+    assert medium.transaction_s(1) > medium.sack_response_window_s()
 
 
 def test_sack_response_budget_and_hopping_scale():

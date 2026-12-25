@@ -34,7 +34,7 @@ no change to characteristic UUIDs. No new stream configuration in generic transp
 |3|SUBMIT|opaque radio USER bytes|
 |4|ACCEPTED|empty; reserved local admission, no RF claim|
 |5|TX_DONE|empty; first successful physical USER TX, no ACK claim|
-|6|LINK_OK|empty; complete RF v5 SACK bitmap for the batch, no remote host/durability claim|
+|6|LINK_OK|empty; complete RF v6 SACK bitmap for the batch, no remote host/durability claim|
 |7|LINK_FAIL|empty; retry exhaustion/build failure; delivery may be unknown|
 |8|REJECTED|reason u8: 1 busy, 2 no credit, 3 stale epoch, 4 invalid, 5 unavailable|
 |9|RX|opaque radio USER bytes; request=0|

@@ -204,7 +204,7 @@ filenames, compression, filesystem state or file progress.
 An optional `timing_budget_s(purpose)` capability supplies positive finite deadlines
 for control, resume and drain. Generic FT1 consumes these opaque budgets; concrete
 LoRa ToA, frame sizes, link retry estimates, config commands and SPI readback
-remain in the Chatter profile. The timing estimate includes RF v5/SACK and the
+remain in the Chatter profile. The timing estimate includes RF v6/SACK and the
 hop duration reported by a confirmed S-FHSS session. The profile caches verified
 PHY by controller epoch, transport generation and configuration revision. During local boot, existing control/idle
 waits may use the last verified PHY estimate; this does not grant RF admission.
@@ -262,7 +262,7 @@ in the running sender can complete that request on replay. The final RESULT stil
 depends on whole-file verification and publication. Both hosts select the same mode
 through `SERIALTERMINAL_FT1_REPAIR_MODE`. See [the wire contract](FILE_TRANSFER.md#151-experimental-binary-multipart-repair).
 
-With Chatter RF v5, the firmware handles SACK for opaque USER frames on a fixed
+With Chatter RF v6, the firmware handles SACK for opaque USER frames on a fixed
 frequency and in confirmed S-FHSS sessions. The Chatter profile recognizes
 `/freq-limit`, `/fhss range` and `/fhss ch` in
 [command recognition](src/serialterminal/profiles/chatter/presentation.py).
